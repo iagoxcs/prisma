@@ -132,3 +132,23 @@ sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p Dyn
   /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job semana --only-user 585185736022687764
 journalctl -u prisma-semana.service -n 50
 ```
+
+### Bot de melhorias (P20)
+
+Com `--job melhorias`, o mesmo script roda todo dia às **01:00 (America/Sao_Paulo)** pelo timer `prisma-melhorias.timer`, depois da rotina diária. Lê no `state.db` do Hermes, em modo só leitura, as conversas do Discord do dia anterior e separa três sinais:
+
+- erro técnico: ferramenta com `"ok": false` ou `error`, ou turno que falhou;
+- recusa ou "não consigo" do assistente;
+- pedido repetido ou reclamação logo depois de uma resposta.
+
+Só esses trechos vão ao Haiku. Antes, o script corta cada trecho e tira menções, IDs, e-mails e links. O Haiku agrupa os casos e propõe até 8 melhorias, e cada uma vai numa DM para Iago (`IMPROVEMENTS_DM_USER_ID`), sem trecho da conversa nem autor. Aprovar é reagir com ✅; nada é aplicado automaticamente. Sem casos, não há DM. O `#prisma-operacao` recebe uma linha com a contagem.
+
+O serviço roda como root só com a capacidade `CAP_DAC_READ_SEARCH`, que lê a pasta 0700 do Hermes mas não escreve em arquivo de outro usuário. O uid 10000, dono da pasta, não tem entrada no `passwd` do host, então o systemd não consegue usá-lo. O sistema de arquivos inteiro fica só leitura (`ProtectSystem=strict`).
+
+```bash
+sudo systemctl enable --now prisma-melhorias.timer    # liga o agendamento
+# simulação (imprime as melhorias, não envia), para um dia qualquer:
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p CapabilityBoundingSet=CAP_DAC_READ_SEARCH -p ProtectSystem=strict \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job melhorias --date 2026-11-30 --dry-run
+journalctl -u prisma-melhorias.service -n 50
+```
