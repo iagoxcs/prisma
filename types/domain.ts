@@ -109,6 +109,7 @@ export interface TaskComment {
 export interface Person {
   id: string;
   name: string;
+  avatar_path?: string | null; // foto de perfil (P18), no bucket avatars
 }
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024; // RF-09
