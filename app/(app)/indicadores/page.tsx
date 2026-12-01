@@ -33,6 +33,7 @@ import {
   type WorkloadRow,
 } from "@/lib/indicators";
 import { TASK_STATUS_LABEL, todayISO } from "@/types/domain";
+import { inScope, useProjectScope, waitScope } from "@/lib/use-project-scope";
 
 const ROW_CAP = 1000; // teto padrão do PostgREST: acima disso a soma pode estar incompleta
 
@@ -41,7 +42,9 @@ type NameRow = { id: string; name: string };
 export default function IndicatorsPage() {
   const { profile } = useAuth();
   const external = profile?.role === "externo" || !!profile?.is_external;
-  const scopeLabel = profile?.role === "admin" ? "Portfólio completo" : "Projetos que você acessa";
+  // Admin: por padrão, só os projetos de que participa ("Mostrar todos" em Projetos libera o portfólio).
+  const pscope = useProjectScope();
+  const scopeLabel = pscope.isAdmin ? (pscope.ids ? "Projetos de que você participa" : "Portfólio completo") : "Projetos que você acessa";
   const today = todayISO();
   const firstWeek = lastWeeks(today)[0];
 
@@ -50,43 +53,55 @@ export default function IndicatorsPage() {
     () =>
       external
         ? Promise.resolve({ data: [], error: null })
-        : getSupabase().from("project_progress").select("total, done, overdue"),
-    [external],
+        : !pscope.ready
+          ? waitScope()
+          : inScope(getSupabase().from("project_progress").select("total, done, overdue"), pscope.ids),
+    [external, pscope.key],
   );
   const adherence = useQuery<AdherenceRow[]>(
     () =>
       external
         ? Promise.resolve({ data: [], error: null })
-        : getSupabase().from("deadline_adherence").select("done_total, done_on_time"),
-    [external],
+        : !pscope.ready
+          ? waitScope()
+          : inScope(getSupabase().from("deadline_adherence").select("done_total, done_on_time"), pscope.ids),
+    [external, pscope.key],
   );
   const leadTime = useQuery<LeadTimeRow[]>(
     () =>
       external
         ? Promise.resolve({ data: [], error: null })
-        : getSupabase().from("task_lead_time").select("tasks_done, avg_days"),
-    [external],
+        : !pscope.ready
+          ? waitScope()
+          : inScope(getSupabase().from("task_lead_time").select("tasks_done, avg_days"), pscope.ids),
+    [external, pscope.key],
   );
   const throughput = useQuery<ThroughputRow[]>(
     () =>
       external
         ? Promise.resolve({ data: [], error: null })
-        : getSupabase().from("task_throughput_weekly").select("week_start, done_count").gte("week_start", firstWeek),
-    [external, firstWeek],
+        : !pscope.ready
+          ? waitScope()
+          : inScope(getSupabase().from("task_throughput_weekly").select("week_start, done_count"), pscope.ids).gte("week_start", firstWeek),
+    [external, pscope.key, firstWeek],
   );
   const workload = useQuery<WorkloadRow[]>(
     () =>
       external
         ? Promise.resolve({ data: [], error: null })
-        : getSupabase().from("workload_by_assignee").select("assignee_id, open_count, overdue_count"),
-    [external],
+        : !pscope.ready
+          ? waitScope()
+          : inScope(getSupabase().from("workload_by_assignee").select("assignee_id, open_count, overdue_count"), pscope.ids),
+    [external, pscope.key],
   );
   const scope = useQuery<ScopeRow[]>(
     () =>
       external
         ? Promise.resolve({ data: [], error: null })
-        : getSupabase().from("scope_distribution").select("category_id, status, task_count"),
-    [external],
+        : !pscope.ready
+          ? waitScope()
+          : inScope(getSupabase().from("scope_distribution").select("category_id, status, task_count"), pscope.ids),
+    [external, pscope.key],
   );
   const people = useQuery<NameRow[]>(
     () => (external ? Promise.resolve({ data: [], error: null }) : getSupabase().from("profiles").select("id, name")),

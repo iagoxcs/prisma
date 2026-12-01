@@ -15,6 +15,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { OVERDUE_BADGE, PROJECT_STATUS_COLOR } from "@/lib/theme/status";
 import { MSG_ERROR, ROW_LIST, SELECT_CLASS } from "@/lib/ui";
 import { cn } from "@/lib/utils";
+import { inScope, useProjectScope } from "@/lib/use-project-scope";
 import { PROJECT_STATUS_LABEL, todayISO, type Client, type Person, type Project, type ProjectStatus } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 
@@ -58,14 +59,16 @@ function ProjetosLista() {
   const [version, setVersion] = useState(0);
   const isExternal = profile?.is_external ?? true;
   const today = todayISO();
+  // Admin vê só os projetos de que participa, salvo "Mostrar todos" (vale também em Cronograma, Indicadores e Documentos).
+  const scope = useProjectScope();
+  const { ready: scopeReady, ids: scopeIds, key: scopeKey } = scope;
 
   useEffect(() => {
+    if (!scopeReady) return;
     let active = true;
     const supabase = getSupabase();
     Promise.all([
-      supabase
-        .from("projects")
-        .select("id, client_id, name, status, manager_id, start_date, end_date, clients(name)")
+      inScope(supabase.from("projects").select("id, client_id, name, status, manager_id, start_date, end_date, clients(name)"), scopeIds, "id")
         .order("created_at", { ascending: false }),
       isExternal
         ? Promise.resolve({ data: [], error: null })
@@ -80,7 +83,9 @@ function ProjetosLista() {
     return () => {
       active = false;
     };
-  }, [isExternal, version]);
+    // scopeIds acompanha scopeKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isExternal, version, scopeReady, scopeKey]);
 
   // Nomes dos gerentes para o filtro (o select de projetos traz só manager_id).
   const managerIds = useMemo(() => [...new Set(projects.flatMap((p) => (p.manager_id ? [p.manager_id] : [])))].sort().join(","), [projects]);
@@ -271,6 +276,17 @@ function ProjetosLista() {
             </p>
             {filtering && (
               <Button type="button" variant="ghost" onClick={clearFilters}>Limpar filtros</Button>
+            )}
+            {scope.isAdmin && (
+              <label className="ml-auto flex min-h-11 items-center gap-2 text-foreground">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={scope.showAll}
+                  onChange={(e) => scope.setShowAll(e.target.checked)}
+                />
+                Mostrar todos os projetos
+              </label>
             )}
           </div>
 

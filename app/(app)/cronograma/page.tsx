@@ -8,19 +8,21 @@ import { PROJECT_STATUS_COLOR } from "@/lib/theme/status";
 import { ErrorState } from "@/components/ui/error-state";
 import { SkeletonList } from "@/components/ui/skeleton";
 import { useQuery } from "@/lib/use-query";
+import { inScope, useProjectScope, waitScope } from "@/lib/use-project-scope";
 import { PROJECT_STATUS_LABEL, todayISO, type Project, type ProjectStatus } from "@/types/domain";
 
 // Cronograma de portfólio: um projeto por linha, respeitando o RLS de quem consulta.
 export default function CronogramaPage() {
   const router = useRouter();
+  const scope = useProjectScope();
   const projects = useQuery<Project[]>(
     () =>
-      getSupabase()
-        .from("projects")
-        .select("id, client_id, name, status, manager_id, start_date, end_date, clients(name)")
-        .order("start_date", { ascending: true, nullsFirst: false })
-        .then((r) => ({ data: r.data as unknown as Project[] | null, error: r.error })),
-    [],
+      !scope.ready
+        ? waitScope()
+        : inScope(getSupabase().from("projects").select("id, client_id, name, status, manager_id, start_date, end_date, clients(name)"), scope.ids, "id")
+            .order("start_date", { ascending: true, nullsFirst: false })
+            .then((r) => ({ data: r.data as unknown as Project[] | null, error: r.error })),
+    [scope.key],
   );
 
   const rows = useMemo<GanttRow[]>(() => {

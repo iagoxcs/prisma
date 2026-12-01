@@ -16,6 +16,7 @@ import { projectLabel, shortDate } from "@/lib/format";
 import { OVERDUE_BADGE } from "@/lib/theme/status";
 import { cn } from "@/lib/utils";
 import { useStoredFlag } from "@/lib/use-stored-flag";
+import { inScope, useProjectScope, waitScope } from "@/lib/use-project-scope";
 
 type MyTask = Pick<Task, "id" | "project_id" | "title" | "due_date"> & { projects: { name: string; clients: { name: string } | null } | null };
 
@@ -100,17 +101,18 @@ export default function DashboardPage() {
   const limit = addDays(today, 7);
 
   // Indicador consolidado: oculto para externo (RF-22/25), então nem é consultado.
+  const scope = useProjectScope();
   const projects = useQuery<number>(
     () =>
       external
         ? Promise.resolve({ data: 0, error: null })
-        : getSupabase()
-            .from("projects")
-            .select("id", { count: "exact", head: true })
+        : !scope.ready
+          ? waitScope()
+          : inScope(getSupabase().from("projects").select("id", { count: "exact", head: true }), scope.ids, "id")
             .neq("status", "concluido")
             .neq("status", "cancelado")
             .then(({ count, error }) => ({ data: error ? null : (count ?? 0), error })),
-    [external],
+    [external, scope.key],
   );
 
   const tasks = useQuery<{ rows: MyTask[]; total: number }>(

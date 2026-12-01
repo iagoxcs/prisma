@@ -16,6 +16,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { MSG_ERROR, SELECT_CLASS } from "@/lib/ui";
 import { usePageSize } from "@/lib/use-page-size";
 import { useQuery } from "@/lib/use-query";
+import { inScope, useProjectScope, waitScope } from "@/lib/use-project-scope";
 import { DOC_CATEGORY_LABEL, type DocCategory, type ProjectDocument } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 
@@ -103,9 +104,17 @@ export function DocumentIndex({ projectId }: { projectId?: string }) {
     return () => clearTimeout(t);
   }, [nameInput]);
 
+  // Admin: só os projetos de que participa, salvo "Mostrar todos" em Projetos. Dentro de um projeto, não se aplica.
+  const scope = useProjectScope();
+  const scopeIds = projectId ? null : scope.ids;
   const projects = useQuery<Option[]>(
-    () => (projectId ? Promise.resolve({ data: [], error: null }) : getSupabase().from("projects").select("id, name").order("name")),
-    [projectId],
+    () =>
+      projectId
+        ? Promise.resolve({ data: [], error: null })
+        : !scope.ready
+          ? waitScope()
+          : inScope(getSupabase().from("projects").select("id, name"), scope.ids, "id").order("name"),
+    [projectId, scope.key],
   );
   const categories = useQuery<Option[]>(
     () =>
@@ -116,7 +125,8 @@ export function DocumentIndex({ projectId }: { projectId?: string }) {
   );
 
   const docs = useQuery<{ rows: ProjectDocument[]; total: number }>(async () => {
-    let q = getSupabase().from("project_documents").select(COLS, { count: "exact" });
+    if (!projectId && !scope.ready) return waitScope();
+    let q = inScope(getSupabase().from("project_documents").select(COLS, { count: "exact" }), scopeIds);
     if (projectId) q = q.eq("project_id", projectId);
     else if (project) q = q.eq("project_id", project);
     if (projectId && category) q = q.eq("category_id", category);
@@ -134,7 +144,7 @@ export function DocumentIndex({ projectId }: { projectId?: string }) {
       .order("created_at", { ascending: false })
       .range(start, start + pageSize - 1);
     return { data: { rows: (r.data ?? []) as unknown as ProjectDocument[], total: r.count ?? 0 }, error: r.error };
-  }, [projectId, project, category, docCategory, name, type, from, to, page, pageSize]);
+  }, [projectId, project, category, docCategory, name, type, from, to, page, pageSize, scope.key]);
 
   const filtered = !!(name || project || category || docCategory || type || from || to);
   const rows = useMemo(() => docs.data?.rows ?? [], [docs.data]);
