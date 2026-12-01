@@ -8,7 +8,7 @@ Type=oneshot
 # Segredos só neste arquivo (root, 600), lido pelo systemd antes de trocar de usuário:
 # DISCORD_BOT_TOKEN, ANTHROPIC_API_KEY e OPS_CHANNEL_ID.
 EnvironmentFile=/etc/prisma-routine.env
-Environment=IMPROVEMENTS_DM_USER_ID=585185736022687764
+Environment=IMPROVEMENTS_DM_USER_ID=1570233296648937472
 Environment=HERMES_STATE_DB=/docker/hermes-agent-iipr/data/state.db
 ExecStart=/usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job melhorias
 TimeoutStartSec=20min

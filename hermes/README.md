@@ -129,7 +129,7 @@ sudo systemctl enable --now prisma-semana.timer       # liga o agendamento
 sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
   /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job semana --dry-run
 sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
-  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job semana --only-user 585185736022687764
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job semana --only-user 1570233296648937472
 journalctl -u prisma-semana.service -n 50
 ```
 
