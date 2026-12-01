@@ -243,6 +243,7 @@ function ProjetoDetalhe() {
             categories={categories.data ?? []}
             people={people.data ?? []}
             onOpen={setOpenId}
+            canSelect={!profile.is_external}
             canBulkDelete={profile.role === "admin"}
             onChanged={tasks.reload}
           />

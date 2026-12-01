@@ -12,12 +12,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PersonalKanban, type PersonalTask } from "@/components/personal-kanban";
 import { ErrorState } from "@/components/ui/error-state";
 import { SkeletonList } from "@/components/ui/skeleton";
-import { shortDate } from "@/lib/format";
+import { projectLabel, shortDate } from "@/lib/format";
 import { OVERDUE_BADGE } from "@/lib/theme/status";
 import { cn } from "@/lib/utils";
 import { useStoredFlag } from "@/lib/use-stored-flag";
 
-type MyTask = Pick<Task, "id" | "project_id" | "title" | "due_date"> & { projects: { name: string } | null };
+type MyTask = Pick<Task, "id" | "project_id" | "title" | "due_date"> & { projects: { name: string; clients: { name: string } | null } | null };
 
 const GROUPS = ["Atrasadas", "Hoje", "Próximos 7 dias", "Sem prazo"] as const;
 type Group = (typeof GROUPS)[number];
@@ -118,7 +118,7 @@ export default function DashboardPage() {
       profile
         ? getSupabase()
             .from("tasks")
-            .select("id, project_id, title, due_date, projects(name)", { count: "exact" })
+            .select("id, project_id, title, due_date, projects(name, clients(name))", { count: "exact" })
             .eq("assignee_id", profile.id)
             .not("status", "in", "(done,cancelled)")
             .or(`due_date.is.null,due_date.lte.${limit}`)
@@ -201,7 +201,7 @@ export default function DashboardPage() {
                         >
                           <span className="min-w-0">
                             <span className="block truncate font-medium">{t.title}</span>
-                            <span className="block truncate text-xs text-muted-foreground">{t.projects?.name}</span>
+                            <span className="block truncate text-xs text-muted-foreground">{t.projects && projectLabel(t.projects.name, t.projects.clients?.name)}</span>
                           </span>
                           {t.due_date &&
                             (g === "Atrasadas" ? (
