@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AuthCard } from "@/components/auth-card";
+import { PANEL_ROUTE } from "@/lib/routes";
 import { getSupabase } from "@/lib/supabase/client";
 import { checkNewPassword, isPwned, MIN_PASSWORD, passwordErrorMessage } from "@/lib/password";
 import { MSG_ERROR } from "@/lib/ui";
@@ -63,7 +64,7 @@ function ResetForm() {
     const { error } = await getSupabase().auth.updateUser({ password });
     setBusy(false);
     if (error) setError(passwordErrorMessage(error));
-    else router.replace("/");
+    else router.replace(PANEL_ROUTE);
   }
 
   if (state === "checking") return <p className="text-sm text-muted-foreground">Validando o link…</p>;
