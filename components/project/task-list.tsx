@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Repeat, Trash2, X } from "lucide-react";
 import { Pagination } from "@/components/pagination";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -274,6 +274,12 @@ export function TaskList({
                       >
                         {t.title}
                       </button>
+                      {t.routine_id && (
+                        <span className="inline-flex align-middle text-muted-foreground" title="Tarefa de rotina">
+                          <Repeat className="size-3.5" strokeWidth={1.75} aria-hidden />
+                          <span className="sr-only">Tarefa de rotina</span>
+                        </span>
+                      )}
                     </td>
                     <td className="px-4">
                       {cat ? (

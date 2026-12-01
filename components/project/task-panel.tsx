@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Download, Paperclip, X } from "lucide-react";
+import { Download, Paperclip, Repeat, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { DocCategoryField, useCanCategorize } from "@/components/documents/doc-category";
 import { PreviewButton } from "@/components/files/file-preview";
@@ -128,6 +128,11 @@ export function TaskPanel({
                   {TASK_STATUS_LABEL[task.status]}
                 </span>
                 {overdue && <span className={cn("num rounded-md px-2.5 py-0.5 text-xs", OVERDUE_BADGE)}>vencida {shortDate(task.due_date!)}</span>}
+                {task.routine_id && (
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <Repeat className="size-3.5" strokeWidth={1.75} aria-hidden /> Tarefa de rotina
+                  </span>
+                )}
                 <nav aria-label="Seções da tarefa" className="ml-auto flex gap-1">
                   {SECTIONS.map((s) => (
                     <a

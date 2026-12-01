@@ -10,6 +10,7 @@ import { CategoriesPanel } from "@/components/project/categories-panel";
 import { ContextPanel } from "@/components/project/context-panel";
 import { Kanban } from "@/components/project/kanban";
 import { MembersPanel } from "@/components/project/members-panel";
+import { RoutinesPanel } from "@/components/project/routines-panel";
 import { TaskList } from "@/components/project/task-list";
 import { TaskPanel } from "@/components/project/task-panel";
 import { ArrowLeft, ChevronDown, Trash2 } from "lucide-react";
@@ -29,21 +30,22 @@ import { cn } from "@/lib/utils";
 import { isOpenTask, PROJECT_STATUS_LABEL, todayISO, type Category, type Client, type Person, type Project, type ProjectStatus, type Task } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 
-type Tab = "quadro" | "lista" | "cronograma" | "documentos" | "contexto" | "membros" | "escopos";
+type Tab = "quadro" | "lista" | "cronograma" | "rotinas" | "documentos" | "contexto" | "membros" | "escopos";
 const TABS: { id: Tab; label: string }[] = [
   { id: "quadro", label: "Quadro" },
   { id: "lista", label: "Lista" },
   { id: "cronograma", label: "Cronograma" },
+  { id: "rotinas", label: "Rotinas" },
   { id: "documentos", label: "Documentos" },
   { id: "contexto", label: "Contexto" },
   { id: "membros", label: "Membros" },
   { id: "escopos", label: "Escopos" },
 ];
 const DEFAULT_TAB: Tab = "quadro";
-const TASK_COLS = "id, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position";
+const TASK_COLS = "id, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position, routine_id";
 
-// Contexto e Escopos são só da equipe interna.
-const INTERNAL_TABS: Tab[] = ["contexto", "escopos"];
+// Rotinas, Contexto e Escopos são só da equipe interna.
+const INTERNAL_TABS: Tab[] = ["rotinas", "contexto", "escopos"];
 const tabsFor = (isExternal: boolean) => TABS.filter((t) => !(isExternal && INTERNAL_TABS.includes(t.id)));
 const tabId = (t: Tab) => `projeto-tab-${t}`;
 const panelId = (t: Tab) => `projeto-painel-${t}`;
@@ -248,6 +250,14 @@ function ProjetoDetalhe() {
           />
         )}
         {tab === "cronograma" && !tasks.loading && !tasks.error && <GanttChart rows={ganttRows} onSelect={setOpenId} />}
+        {tab === "rotinas" && (
+          <RoutinesPanel
+            projectId={id}
+            categories={categories.data ?? []}
+            people={people.data ?? []}
+            canManage={isManager || can("task.create")}
+          />
+        )}
         {tab === "documentos" && <DocumentIndex projectId={id} />}
         {tab === "contexto" && <ContextPanel projectId={id} isManager={isManager} />}
         {tab === "membros" && <MembersPanel projectId={id} managerId={p.manager_id} canManage={isManager} onChanged={people.reload} />}
