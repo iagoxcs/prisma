@@ -110,11 +110,11 @@ function ProjetoDetalhe() {
   );
   const people = useQuery<Person[]>(async () => {
     const supabase = getSupabase();
-    const { data, error } = await supabase.from("project_members").select("profiles(id, name)").eq("project_id", id);
+    const { data, error } = await supabase.from("project_members").select("profiles(id, name, avatar_path)").eq("project_id", id);
     const list = ((data ?? []) as unknown as { profiles: Person | null }[]).flatMap((m) => (m.profiles ? [m.profiles] : []));
     const managerId = project.data?.manager_id;
     if (managerId && !list.some((p) => p.id === managerId)) {
-      const mgr = await supabase.from("profiles").select("id, name").eq("id", managerId).maybeSingle();
+      const mgr = await supabase.from("profiles").select("id, name, avatar_path").eq("id", managerId).maybeSingle();
       if (mgr.data) list.push(mgr.data as Person);
     }
     return { data: list.sort((a, b) => a.name.localeCompare(b.name)), error };
