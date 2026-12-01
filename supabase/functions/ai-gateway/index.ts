@@ -12,8 +12,11 @@
 // routine_usage_summary. Só contagens de tokens e nome do modelo, nunca conteúdo.
 // Onda 7 (labels.ts): tarefas trazem o nome do responsável (P10) e projetos vêm com o rótulo
 // "Projeto - Cliente" (P13), também nas prévias. O cliente segue a RLS de clients (clients.view).
+// Onda 11: search_users (pessoa pelo nome, people.ts) e create_personal_task (tarefa em Minhas Tarefas do
+// próprio autor, com a mesma prévia e confirmação das tarefas de projeto).
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
+import { matchPeople } from "./people.ts";
 import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
 import { aggregateUsage, parseRange, parseUsageRows, todayBrt, type UsageRow, UsageError, type UsageSource } from "./usage.ts";
 
@@ -23,7 +26,8 @@ const CONFIRM_TTL_MS = 10 * 60_000; // DV7: confirmação válida por 10 min
 const MAX_ATTEMPTS = 3; // DV7
 const EXCERPT = 2000;
 // list_members (F3): id, nome e papel de quem está no projeto, para o LLM trocar o nome da ata por assignee_id.
-const TOOLS = ["list_projects", "list_tasks", "get_task", "list_members", "search_context", "search_knowledge"] as const;
+// search_users (onda 11): pessoa interna ativa pelo nome, para definir o responsável sem depender do projeto.
+const TOOLS = ["list_projects", "list_tasks", "get_task", "list_members", "search_users", "search_context", "search_knowledge"] as const;
 // whoami (Etapa 6): só confirma que o autor está vinculado a um perfil ativo e interno, sem abrir sessão.
 // O plugin consulta antes de enviar um áudio ao provedor de transcrição.
 // preview_posted (O3): o plugin informa onde postou a prévia, para retomá-la depois de um reinício.
@@ -167,6 +171,18 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
         .map((p) => ({ id: p.id as string, name: p.name as string, project_role: roles.get(p.id as string)! }))
         .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
     }
+    case "search_users": {
+      // Perfis com a sessão do usuário (internos veem todos os perfis); só ativos e internos podem ser responsáveis.
+      const query = queryArg(args);
+      const { data, error } = await db
+        .from("profiles")
+        .select("id, name, job_title")
+        .eq("active", true)
+        .neq("role", "externo")
+        .limit(1000);
+      if (error) throw error;
+      return matchPeople((data ?? []) as { id: string; name: string; job_title: string | null }[], query);
+    }
     case "search_context": {
       const query = queryArg(args);
       const projectId = uuidArg(args, "project_id", false);
@@ -203,7 +219,9 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
 // cancel descarta a proposta. Nenhuma exclusão.
 // ---------------------------------------------------------------------------------------------------------
 
-const ACTIONS = ["create_task", "create_tasks", "update_task", "add_comment", "add_context_entry", "attach_file"] as const;
+const ACTIONS = ["create_task", "create_tasks", "update_task", "add_comment", "add_context_entry", "attach_file", "create_personal_task"] as const;
+// create_personal_task (onda 11): tarefa em Minhas Tarefas (personal_tasks) do próprio autor. A RLS da tabela
+// só deixa gravar com owner_id = auth.uid(), e o default da coluna preenche o dono.
 // create_tasks (F3): lote de tarefas de uma ata ou transcrição, numa única prévia e num único ✅. Cada item
 // segue as regras de create_task; o insert é um só (atômico) e cada tarefa ganha a sua linha em ai_actions_log.
 const BATCH_MAX = 30;
@@ -300,6 +318,7 @@ function validateOne(action: string, raw: Args): Params {
     add_comment: ["task_id", "body"],
     add_context_entry: ["project_id", "kind", "title", "meeting_date", "participants", "body"],
     attach_file: ["task_id", "file_name", "mime_type", "size_bytes", "sha256"],
+    create_personal_task: ["title", "status", "due_date", "notes"],
   };
   if (!(ACTIONS as readonly string[]).includes(action)) {
     throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
@@ -360,6 +379,12 @@ function validateOne(action: string, raw: Args): Params {
       p.sha256 = sha;
       break;
     }
+    case "create_personal_task":
+      p.title = required(raw, "title", "text", 300);
+      put("status", field(raw, "status", "status", 0, false));
+      put("due_date", field(raw, "due_date", "date", 0, true));
+      put("notes", field(raw, "notes", "text", 5000, true));
+      break;
   }
   if (p.start_date && p.due_date && p.due_date < p.start_date) {
     throw new GatewayError(400, "invalid_args", "O prazo não pode ser anterior ao início.");
@@ -401,13 +426,13 @@ async function categoryName(db: SupabaseClient, id: string, projectId: string): 
 // Prévia em pt-BR que o usuário valida na DM (reagindo ✅ ou respondendo "sim"). Mostra tudo o que será
 // gravado, uma linha por campo. Lida com a sessão do usuário: se ele não enxerga o projeto ou a tarefa, a
 // proposta já é recusada aqui.
-async function describe(db: SupabaseClient, action: Action, p: AnyParams): Promise<{ summary: string; project_id: string }> {
+async function describe(db: SupabaseClient, action: Action, p: AnyParams): Promise<{ summary: string; project_id: string | null }> {
   return action === "create_tasks" ? describeBatch(db, p as BatchParams) : describeOne(db, action, p as Params);
 }
 
 // Prévia do lote: uma linha curta por tarefa (o plugin cuida do limite de tamanho da mensagem no Discord).
 // Projeto, responsáveis e escopos são lidos com a sessão do usuário: sem acesso, o lote inteiro é recusado.
-async function describeBatch(db: SupabaseClient, b: BatchParams): Promise<{ summary: string; project_id: string }> {
+async function describeBatch(db: SupabaseClient, b: BatchParams): Promise<{ summary: string; project_id: string | null }> {
   const project = await projectName(db, b.project_id);
   const people = new Map<string, string>();
   const scopes = new Map<string, string>();
@@ -433,7 +458,7 @@ async function describeBatch(db: SupabaseClient, b: BatchParams): Promise<{ summ
   };
 }
 
-async function describeOne(db: SupabaseClient, action: Action, p: Params): Promise<{ summary: string; project_id: string }> {
+async function describeOne(db: SupabaseClient, action: Action, p: Params): Promise<{ summary: string; project_id: string | null }> {
   const fields = async (projectId: string): Promise<string[]> => {
     const out: string[] = [];
     if (p.title !== undefined && action === "update_task") out.push(`• Título: ${quote(p.title!, 300)}`);
@@ -491,6 +516,12 @@ async function describeOne(db: SupabaseClient, action: Action, p: Params): Promi
           `• Tamanho: ${mb} MB`,
         ]),
       };
+    }
+    case "create_personal_task": {
+      const extra = [`• Status: ${TASK_STATUS_LABEL[p.status ?? "todo"]}`];
+      if (p.due_date) extra.push(`• Prazo: ${brDate(p.due_date)}`);
+      if (p.notes) extra.push(`• Observações: ${quote(p.notes, 300)}`);
+      return { project_id: null, summary: lines(`Criar a tarefa pessoal ${quote(p.title!, 300)} em Minhas Tarefas`, extra) };
     }
     case "create_tasks":
       throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
@@ -634,6 +665,21 @@ async function execute(db: SupabaseClient, userId: string, action: Action, p: Pa
       }
       return data!.id;
     }
+    case "create_personal_task": {
+      // Vai para o fim da coluna, como no site (Minhas Tarefas). A RLS limita a leitura às tarefas do autor.
+      const status = p.status ?? "todo";
+      const { data: last, error: posErr } = await db
+        .from("personal_tasks").select("position").eq("status", status)
+        .order("position", { ascending: false }).limit(1).maybeSingle();
+      if (posErr) fail(posErr);
+      const { data, error } = await db
+        .from("personal_tasks")
+        .insert({ ...p, status, position: (last?.position ?? 0) + 1 })
+        .select("id")
+        .single();
+      if (error) fail(error);
+      return data!.id;
+    }
     case "create_tasks":
       throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
   }
@@ -646,6 +692,10 @@ function loggable(input: Args): Args {
   if (params && typeof params.body === "string") {
     params.body_chars = params.body.length;
     delete params.body;
+  }
+  if (params && typeof params.notes === "string") {
+    params.notes_chars = params.notes.length;
+    delete params.notes;
   }
   // Lote: só a quantidade e os títulos; descrições ficam fora do log.
   if (params && Array.isArray(params.tasks)) {
@@ -1208,7 +1258,7 @@ Deno.serve(async (req) => {
     // Ação de outro usuário responde como inexistente: não revela que o id existe.
     if (!pa || pa.user_id !== userId) throw new GatewayError(404, "not_found", "Ação pendente não encontrada.");
     auditTool = `commit:${pa.tool}`.slice(0, 64);
-    const input = pa.input as { action: Action; params: AnyParams; summary: string; project_id: string };
+    const input = pa.input as { action: Action; params: AnyParams; summary: string; project_id: string | null };
     projectArg = input.project_id ?? null;
     if (pa.status !== "proposed") {
       throw new GatewayError(409, "not_pending", "Esta ação já foi confirmada, cancelada ou expirou. Peça uma nova.");
