@@ -44,7 +44,7 @@ Constantes em `lib/routes.ts` (`HOME_ROUTE`, `LOGIN_ROUTE`, `PANEL_ROUTE`). Redi
 | `/recuperar-senha/`, `/redefinir-senha/` | Recuperação de senha; após redefinir segue para `/meu-painel/` | Não |
 | Demais rotas do grupo `(app)` | Módulos do app, com `AppShell` | Sim |
 
-**Página inicial (`/`).** Especificação em `docs/specs/pagina-inicial.md`. Todo texto vem de `lib/landing/content.ts`; os componentes ficam em `components/landing/`. Superfícies com blur: só o topo (`glass-painel`, quase opaco porque fica fixo sobre a lâmina) e a lâmina. Sem formulário: o login continua em `/login/`.
+**Página inicial (`/`).** Especificação em `docs/specs/pagina-inicial.md`. Todo texto vem de `lib/landing/content.ts`; os componentes ficam em `components/landing/`. Direção visual "Vidro sobre branco" (01/12/2026): campo quase branco (`--popover` sobre os estratos) e lâminas brancas sem blur, com borda azul-névoa; só o topo (`glass-painel`, quase opaco) tem blur. Classes da direção em `components/landing/styles.ts`. Sem formulário: o login continua em `/login/`.
 
 **Mídia pública (`public/onboarding/`).** 14 vídeos (`videos/*.mp4`, 33 MB) e 14 pôsteres (`posters/*.jpg`) servidos pela KingHost como arquivos estáticos; o build copia a pasta para `out/onboarding/`. Os players usam `preload="none"`: nada é baixado antes do clique. Os vídeos mostram dados reais e ficam públicos por decisão de 27/11/2026 (D2 da especificação). O teste `lib/landing/content.test.ts` confere a existência dos arquivos e os limites de tamanho.
 

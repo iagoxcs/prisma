@@ -52,22 +52,7 @@ export type SectionHead = {
   readonly lead: string | null;
 };
 
-export type ToolCategory = { readonly id: string; readonly label: string };
-
-export type Tool = {
-  readonly id: string;
-  readonly category: ToolCategory["id"];
-  readonly name: string;
-  readonly description: string;
-  /** Nulo enquanto o endereço não estiver definido (A5): a página não exibe o botão. */
-  readonly href: string | null;
-  readonly linkLabel: string;
-  readonly access: string;
-};
-
 export type EmphasisItem = { readonly title: string; readonly text: string };
-
-export type WorkflowStep = { readonly step: number; readonly title: string; readonly text: string };
 
 export type PracticeBlock = { readonly title: string; readonly items: readonly string[] };
 
@@ -79,8 +64,6 @@ export const navItems: readonly NavItem[] = [
   { href: "#funcionalidades", label: "Funcionalidades" },
   { href: "#videos", label: "Vídeos do Prisma" },
   { href: "#discord", label: "Vídeos do Discord" },
-  { href: "#ferramentas", label: "Ferramentas e links" },
-  { href: "#fluxo", label: "Fluxo de trabalho" },
   { href: "#suporte", label: "Suporte" },
 ];
 
@@ -94,7 +77,7 @@ export const hero = {
   anchor: "inicio",
   label: "Gestão de projetos da Ambiente",
   title: "Projetos, prazos e conhecimento da consultoria em um só lugar.",
-  text: "O Prisma reúne tarefas, indicadores, relatórios de status e o contexto de cada cliente. Esta página concentra o que a equipe precisa antes de entrar: o que a ferramenta faz, como usar e onde estão os demais sistemas da Ambiente.",
+  text: "O Prisma reúne tarefas, indicadores, relatórios de status e o contexto de cada cliente. Esta página concentra o que a equipe precisa antes de entrar: o que a ferramenta faz e como usar.",
   secondaryAction: { href: "#videos", label: "Ver vídeos de uso" },
 } as const;
 
@@ -132,18 +115,6 @@ export const sections = {
     label: "Vídeos de uso do Discord",
     title: "Use o assistente do Prisma sem sair da conversa",
     lead: "O Discord é o canal de conversa da equipe e a porta de entrada do assistente de IA. Comece pelo guia rápido ou vá direto à pílula do assunto.",
-  },
-  tools: {
-    anchor: "ferramentas",
-    label: "Ferramentas e links úteis",
-    title: "A caixa de ferramentas digital da Ambiente",
-    lead: "Atalhos para os sistemas usados no dia a dia. Cada bloco informa como obter o acesso.",
-  },
-  workflow: {
-    anchor: "fluxo",
-    label: "Fluxo de trabalho",
-    title: "Qual ferramenta usar em cada etapa do projeto",
-    lead: null,
   },
   practices: {
     anchor: null,
@@ -304,127 +275,6 @@ export const discordRules: readonly EmphasisItem[] = [
   {
     title: "Você vê o mesmo que vê no Prisma.",
     text: "As permissões do seu perfil valem nas respostas.",
-  },
-];
-
-// ---------- 8.5 Ferramentas e links ----------
-
-/** Rótulo do filtro que mostra todas as categorias. */
-export const allToolsFilter: ToolCategory = { id: "todas", label: "Todas" };
-
-export const toolCategories: readonly ToolCategory[] = [
-  { id: "conteudo", label: "Criação de conteúdo" },
-  { id: "colaboracao", label: "Colaboração" },
-  { id: "projetos", label: "Gestão de projetos" },
-  { id: "ia", label: "Inteligência artificial" },
-  { id: "normas", label: "Normas e conformidade" },
-];
-
-export const tools: readonly Tool[] = [
-  {
-    id: "gamma",
-    category: "conteudo",
-    name: "Gamma App",
-    description: "Apresentações geradas a partir de prompts ou esboços, responsivas e com edição em tempo real.",
-    href: "https://gamma.app",
-    linkLabel: "Abrir Gamma",
-    access: "Conta compartilhada da Ambiente. Solicite ao administrador.",
-  },
-  {
-    id: "canva",
-    category: "conteudo",
-    name: "Canva",
-    description: "Templates, Brand Kit e exportação em PDF, PNG e MP4 para materiais visuais.",
-    href: "https://www.canva.com",
-    linkLabel: "Abrir Canva",
-    access: "Conta operacional compartilhada. Solicite ao administrador.",
-  },
-  {
-    id: "miro",
-    category: "colaboracao",
-    name: "Miro",
-    description: "Quadro para ideação, mapeamento de processos e facilitação de workshops.",
-    href: "https://miro.com",
-    linkLabel: "Abrir Miro",
-    access: "Conta compartilhada da Ambiente. Solicite ao administrador.",
-  },
-  {
-    id: "discord",
-    category: "colaboracao",
-    name: "Discord da Ambiente",
-    description: "Um canal por projeto e o assistente de IA do Prisma por mensagem direta.",
-    href: "https://discord.com/app",
-    linkLabel: "Abrir Discord",
-    access: "Convite enviado pelo administrador.",
-  },
-  {
-    id: "modelo-importacao",
-    category: "projetos",
-    name: "Modelo de importação",
-    description: "Arquivo padrão para subir tarefas e cronogramas no Prisma.",
-    href: null, // A5: endereço a definir por Iago.
-    linkLabel: "Baixar modelo",
-    access: "Disponível a toda a equipe.",
-  },
-  {
-    id: "chatgpt",
-    category: "ia",
-    name: "ChatGPT",
-    description: "Apoio à redação, pesquisa, análise, revisão e aprendizado.",
-    href: "https://chatgpt.com",
-    linkLabel: "Abrir ChatGPT",
-    access: "Sob alinhamento com a gestão do departamento.",
-  },
-  {
-    id: "fireflies",
-    category: "ia",
-    name: "Fireflies.ai",
-    description: "Gravação, transcrição em português e resumo de reuniões no Zoom, Meet e Teams.",
-    href: "https://app.fireflies.ai",
-    linkLabel: "Abrir Fireflies",
-    access: "Conta compartilhada da Ambiente. Solicite ao administrador.",
-  },
-  {
-    id: "target-normas",
-    category: "normas",
-    name: "Target Normas",
-    description: "Consulta a normas ABNT, ISO, IEC e ASTM, com histórico de versões e alertas de atualização.",
-    href: "https://www.target.com.br", // A5: confirmar o endereço do portal.
-    linkLabel: "Abrir Target",
-    access: "Conta da diretoria, com senha renovada periodicamente. Solicite ao administrador.",
-  },
-];
-
-/** Prefixo do texto de acesso em cada card de ferramenta. */
-export const toolAccessLabel = "Acesso:";
-
-export const credentialsNotice: EmphasisItem = {
-  title: "Credenciais:",
-  text: "logins e senhas compartilhados ficam em área restrita após o login ou em um gerenciador de senhas. Esta página é aberta e não os exibe.",
-};
-
-// ---------- 8.6 Fluxo de trabalho ----------
-
-export const workflow: readonly WorkflowStep[] = [
-  {
-    step: 1,
-    title: "Planejamento",
-    text: "Miro para o levantamento inicial. Prisma para estruturar o projeto com tarefas e prazos.",
-  },
-  {
-    step: 2,
-    title: "Execução",
-    text: "Fireflies registra as reuniões, Target Normas valida a conformidade e o assistente no Discord guarda o contexto.",
-  },
-  {
-    step: 3,
-    title: "Comunicação",
-    text: "Canva e Gamma para apresentações. Relatório de status do Prisma para o cliente.",
-  },
-  {
-    step: 4,
-    title: "Entrega",
-    text: "Prisma consolida entregas, indicadores e o histórico do projeto para os próximos trabalhos.",
   },
 ];
 

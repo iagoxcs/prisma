@@ -195,6 +195,16 @@ Regras:
 
 ---
 
+## 10.1 Página inicial pública (`/`)
+
+A página inicial tem direção própria, "Vidro sobre branco" (decisão de 01/12/2026), para não repetir o app. Mesmos tokens, marca e regras de contraste; muda só a composição:
+
+- Campo quase branco: um `bg-popover/85` cobre o fundo de estratos (no escuro, navy).
+- Lâminas e cards brancos (`surface-card`) com borda `border-brand-mist/35`, sem blur. Profundidade por uma lâmina deslocada atrás (`bg-brand-shallow`), não por sombra extra.
+- Só o topo tem blur (`glass-painel` quase opaco, porque fica fixo sobre o conteúdo).
+- Seções numeradas (`01` a `06`, em `num`) e título da abertura em 44px no desktop.
+- Classes da direção em `components/landing/styles.ts`. Sem animação ao rolar.
+
 ## 11. Fora do escopo desta versão
 
 - **Relatórios HTML (One Page / status report):** o padrão visual depende da validação #10 de `REQUISITOS.md`. Até a decisão, os relatórios não herdam vidro nem fundo de estratos (são renderizados em `iframe sandbox` e podem ser impressos).

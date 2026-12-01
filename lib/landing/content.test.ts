@@ -7,9 +7,9 @@ import {
   discordGuide,
   discordVideos,
   posterSrc,
+  navItems,
   prismaVideos,
-  toolCategories,
-  tools,
+  sections,
   videoSrc,
 } from "@/lib/landing/content";
 
@@ -72,26 +72,17 @@ describe("vídeos", () => {
   });
 });
 
-describe("ferramentas", () => {
-  it("tem 8 ferramentas em 5 categorias", () => {
-    expect(tools).toHaveLength(8);
-    expect(toolCategories).toHaveLength(5);
-    expect(new Set(tools.map((t) => t.category)).size).toBe(5);
+describe("navegação", () => {
+  it("cada item do topo aponta para a âncora de uma seção", () => {
+    const anchors = new Set<string | null>(Object.values(sections).map((h) => h.anchor));
+    for (const item of navItems) expect(anchors.has(item.href.slice(1)), item.href).toBe(true);
   });
 
-  it("ids únicos e toda ferramenta pertence a uma categoria declarada", () => {
-    const ids = tools.map((t) => t.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    const categories = new Set(toolCategories.map((c) => c.id));
-    for (const t of tools) expect(categories.has(t.category), t.id).toBe(true);
-  });
-
-  it("todo href não nulo começa com https://", () => {
-    for (const t of tools) if (t.href !== null) expect(t.href, t.id).toMatch(/^https:\/\//);
-  });
-
-  it("o Discord abre https://discord.com/app", () => {
-    expect(tools.find((t) => t.id === "discord")?.href).toBe("https://discord.com/app");
+  it("sem as seções retiradas em 01/12/2026 (ferramentas e fluxo de trabalho)", () => {
+    expect(navItems.map((i) => i.href)).not.toContain("#ferramentas");
+    expect(navItems.map((i) => i.href)).not.toContain("#fluxo");
+    expect(Object.keys(sections)).not.toContain("tools");
+    expect(Object.keys(sections)).not.toContain("workflow");
   });
 });
 
