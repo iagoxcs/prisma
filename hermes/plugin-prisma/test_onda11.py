@@ -131,7 +131,7 @@ class ChannelReadTests(unittest.TestCase):
             return pages.pop(0) if pages else []
 
         with mock.patch.object(p, "_session", return_value=session), \
-             mock.patch.object(p, "_session_channel", return_value=CHANNEL), \
+             mock.patch.object(p, "_session_ids", return_value=(None, CHANNEL, None)), \
              mock.patch.object(p, "_linked_check", return_value=None), \
              mock.patch.object(p, "_brt_today", return_value=self.TODAY), \
              mock.patch.object(p, "_discord", side_effect=fake_discord):
@@ -192,12 +192,59 @@ class ChannelReadTests(unittest.TestCase):
 
     def test_discord_error_suggests_pasting(self):
         with mock.patch.object(p, "_session", return_value=IN_CHANNEL), \
-             mock.patch.object(p, "_session_channel", return_value=CHANNEL), \
+             mock.patch.object(p, "_session_ids", return_value=(None, CHANNEL, None)), \
              mock.patch.object(p, "_linked_check", return_value=None), \
              mock.patch.object(p, "_discord", side_effect=p.DiscordError("HTTP 403")):
             res = json.loads(p.ler_canal({"desde": p._brt_today().isoformat()}))
         self.assertEqual(res["code"], "discord_unavailable")
         self.assertIn("colar", res["error"])
+
+
+THREAD = "623456789012345678"
+PARENT = "723456789012345678"
+BOT_ID = "823456789012345678"
+
+
+class ChannelInThreadTests(unittest.TestCase):
+    """0.15.1: chamado com @ num canal, o Hermes abre um tópico e a conversa segue nele."""
+
+    def setUp(self):
+        p._BOT_USER_ID = None
+
+    def _read(self, owner: str, ids=(THREAD, THREAD, PARENT)):
+        calls = []
+
+        def fake_discord(method, path, *a, **k):
+            calls.append(path)
+            if path == "/users/@me":
+                return {"id": BOT_ID}
+            if path == f"/channels/{THREAD}":
+                return {"id": THREAD, "type": 11, "parent_id": PARENT, "owner_id": owner}
+            return []
+
+        with mock.patch.object(p, "_session", return_value=("discord", "thread", AUTHOR)), \
+             mock.patch.object(p, "_session_ids", return_value=ids), \
+             mock.patch.object(p, "_linked_check", return_value=None), \
+             mock.patch.object(p, "_discord", side_effect=fake_discord):
+            res = json.loads(p.ler_canal({"desde": p._brt_today().isoformat()}))
+        return res, [c for c in calls if "/messages" in c], calls
+
+    def test_thread_opened_by_the_bot_reads_the_origin_channel(self):
+        res, reads, _ = self._read(owner=BOT_ID)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["lido"], "canal de origem do tópico")
+        self.assertTrue(reads[0].startswith(f"/channels/{PARENT}/messages"))
+
+    def test_thread_opened_by_a_person_reads_the_thread(self):
+        res, reads, _ = self._read(owner=AUTHOR)
+        self.assertEqual(res["lido"], "tópico")
+        self.assertTrue(reads[0].startswith(f"/channels/{THREAD}/messages"))
+
+    def test_plain_channel_reads_the_channel_without_looking_up_threads(self):
+        res, reads, calls = self._read(owner=BOT_ID, ids=(None, CHANNEL, None))
+        self.assertEqual(res["lido"], "canal")
+        self.assertTrue(reads[0].startswith(f"/channels/{CHANNEL}/messages"))
+        self.assertNotIn("/users/@me", calls)
 
 
 class ManifestTests(unittest.TestCase):
