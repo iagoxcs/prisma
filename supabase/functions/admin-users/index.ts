@@ -96,7 +96,7 @@ Deno.serve(async (req) => {
     });
   }
 
-  // Exclusão definitiva: apaga o login (auth.users) e, em cascata, o perfil. Tarefas, comentários e
+  // Exclusão definitiva: apaga o login (auth.users), em cascata o perfil, e a foto de perfil. Tarefas, comentários e
   // anexos do usuário ficam sem autor/responsável (FKs "on delete set null"). Nunca o próprio chamador
   // nem o último admin ativo, para o sistema não ficar sem administrador.
   if (body.action === "delete") {
@@ -120,6 +120,12 @@ Deno.serve(async (req) => {
 
     const { error } = await admin.auth.admin.deleteUser(target);
     if (error) return json({ error: error.message }, error.status === 404 ? 404 : 400);
+
+    // P18: a foto de perfil sai junto (pasta avatars/{id}). Falha aqui não desfaz a exclusão: só fica registrada.
+    const { data: photos, error: listErr } = await admin.storage.from("avatars").list(target, { limit: 100 });
+    const paths = (photos ?? []).map((f) => `${target}/${f.name}`);
+    const { error: rmErr } = paths.length ? await admin.storage.from("avatars").remove(paths) : { error: null };
+    if (listErr || rmErr) console.error(`admin-users: foto de perfil não removida (${(listErr ?? rmErr)!.message})`);
     return json({ ok: true });
   }
 
