@@ -15,9 +15,9 @@ DAY = date(2026, 11, 20)
 CH_SHARED = "157079655081535492"
 CH_SOLO = "157079655081535499"
 CHANNELS = [
-    {"project_id": "p-a", "name": "Projeto A", "discord_channel_id": CH_SHARED},
-    {"project_id": "p-b", "name": "Projeto B", "discord_channel_id": CH_SHARED},
-    {"project_id": "p-c", "name": "Projeto C", "discord_channel_id": CH_SOLO},
+    {"project_id": "p-a", "name": "Projeto A", "label": "Projeto A - Cliente X", "discord_channel_id": CH_SHARED},
+    {"project_id": "p-b", "name": "Projeto B", "label": "Projeto B - Cliente Y", "discord_channel_id": CH_SHARED},
+    {"project_id": "p-c", "name": "Projeto C", "discord_channel_id": CH_SOLO},  # sem label: gateway antigo
 ]
 MESSAGES = [
     {"id": "1", "timestamp": "2026-11-20T13:00:00+00:00", "author": {"username": "ana"}, "content": "Fechamos o escopo."},
@@ -60,24 +60,28 @@ class RunTests(unittest.TestCase):
 
         self.assertEqual([c.args[0] for c in self.read.call_args_list], [CH_SHARED, CH_SOLO])
         self.assertEqual([c.args[0] for c in self.summarize.call_args_list],
-                         [["Projeto A", "Projeto B"], ["Projeto C"]])
+                         [["Projeto A - Cliente X", "Projeto B - Cliente Y"], ["Projeto C"]])
         self.assertEqual([u["project_id"] for u in gw.upserts], ["p-a", "p-b", "p-c"])
         a, b, c = gw.upserts
         self.assertEqual(a["body"], b["body"])
         self.assertEqual((a["channel_id"], b["channel_id"], c["channel_id"]), (CH_SHARED, CH_SHARED, CH_SOLO))
         self.assertEqual({u["date"] for u in gw.upserts}, {"2026-11-20"})
         self.assertEqual(a["participants"], "ana")
-        self.assertIn("compartilhado pelos projetos Projeto A e Projeto B", a["body"])
+        self.assertIn("compartilhado pelos projetos Projeto A - Cliente X e Projeto B - Cliente Y", a["body"])
         self.assertIn("do canal do projeto no Discord", c["body"])
         self.unmapped.assert_called_once_with({CH_SHARED, CH_SOLO})
-        self.assertIn("- Projeto B: 2 mensagens, resumo criado (canal compartilhado)", self.report())
+        self.assertIn("- Projeto B - Cliente Y: 2 mensagens, resumo criado (canal compartilhado)", self.report())
+        # P17: título da entrada do Contexto com "Projeto - Cliente"; sem label, só o nome.
+        self.assertEqual(a["title"], "Discord: conversas de 20/11/2026 (Projeto A - Cliente X)")
+        self.assertEqual(c["title"], "Discord: conversas de 20/11/2026 (Projeto C)")
+        self.assertIn("- Projeto C: 2 mensagens, resumo criado", self.report())
 
     def test_one_project_failing_does_not_block_the_others(self):
         gw = FakeGateway(CHANNELS, fail_projects={"p-a"})
         with mock.patch.object(r, "gateway", gw):
             self.assertEqual(r.run(DAY, dry_run=False), 1)
         self.assertEqual([u["project_id"] for u in gw.upserts], ["p-b", "p-c"])
-        self.assertIn("- Projeto A: falha (http_500) (canal compartilhado)", self.report())
+        self.assertIn("- Projeto A - Cliente X: falha (http_500) (canal compartilhado)", self.report())
         self.assertIn("Concluída com 1 falha(s)", self.report())
 
     def test_read_failure_counts_for_every_project_of_the_channel(self):
@@ -86,7 +90,7 @@ class RunTests(unittest.TestCase):
         with mock.patch.object(r, "gateway", gw):
             self.assertEqual(r.run(DAY, dry_run=False), 1)
         self.assertEqual([u["project_id"] for u in gw.upserts], ["p-c"])
-        self.assertIn("- Projeto A, Projeto B: falha (http_403)", self.report())
+        self.assertIn("- Projeto A - Cliente X, Projeto B - Cliente Y: falha (http_403)", self.report())
         self.assertIn("Concluída com 2 falha(s)", self.report())
 
     def test_empty_channel_writes_nothing(self):
@@ -96,7 +100,7 @@ class RunTests(unittest.TestCase):
             self.assertEqual(r.run(DAY, dry_run=False), 0)
         self.summarize.assert_not_called()
         self.assertEqual(gw.upserts, [])
-        self.assertIn("- Projeto A, Projeto B: sem mensagens", self.report())
+        self.assertIn("- Projeto A - Cliente X, Projeto B - Cliente Y: sem mensagens", self.report())
 
     def test_dry_run_summarizes_without_writing(self):
         gw = FakeGateway(CHANNELS)
@@ -104,7 +108,7 @@ class RunTests(unittest.TestCase):
             self.assertEqual(r.run(DAY, dry_run=True), 0)
         self.assertEqual(self.summarize.call_count, 2)
         self.assertEqual(gw.upserts, [])
-        self.assertIn("- Projeto A, Projeto B: 2 mensagens, resumo gerado (não gravado)", self.report())
+        self.assertIn("- Projeto A - Cliente X, Projeto B - Cliente Y: 2 mensagens, resumo gerado (não gravado)", self.report())
 
 
 class HelperTests(unittest.TestCase):

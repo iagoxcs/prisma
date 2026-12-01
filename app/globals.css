@@ -264,6 +264,10 @@
    glass-lamina → área de trabalho principal (com blur)
    glass-coluna → agrupadores DENTRO de uma lâmina (sem blur: nunca aninhar backdrop-filter)
    surface-card → itens repetidos (cards, linhas de tabela): sem blur, quase opacos
+
+   Escrever só backdrop-filter, sem a versão -webkit- à mão: o Lightning CSS do build gera o prefixo
+   para o Safari sozinho. Com as duas declarações ele mantinha só a última (-webkit-), e o Chrome e o
+   Edge ficavam sem blur.
 */
 @utility glass-painel {
   background: var(--glass-painel);
@@ -271,7 +275,6 @@
   border-radius: var(--radius-2xl);
   box-shadow: var(--glass-shadow);
   backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
 }
 
 @utility glass-lamina {
@@ -279,7 +282,6 @@
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius-2xl);
   backdrop-filter: blur(calc(var(--glass-blur) + 2px));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 2px));
 }
 
 @utility glass-coluna {

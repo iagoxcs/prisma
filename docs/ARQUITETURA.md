@@ -32,6 +32,22 @@ Supabase: Auth · Postgres (RLS) · Storage · Realtime
 
 Toda autorização está no banco. O `AppShell` redireciona para `/login/` apenas por UX.
 
+### Rotas de entrada
+
+Constantes em `lib/routes.ts` (`HOME_ROUTE`, `LOGIN_ROUTE`, `PANEL_ROUTE`). Redirecionamentos são feitos no cliente (export estático).
+
+| Rota | Conteúdo | Exige sessão |
+|---|---|---|
+| `/` | Página inicial pública (I7). Não redireciona: com sessão, o botão principal vira "Ir para o Meu painel" | Não |
+| `/login/` | Tela de login; após o login segue para `/meu-painel/` | Não |
+| `/meu-painel/` | Meu painel (grupo `(app)`, com `AppShell`) | Sim |
+| `/recuperar-senha/`, `/redefinir-senha/` | Recuperação de senha; após redefinir segue para `/meu-painel/` | Não |
+| Demais rotas do grupo `(app)` | Módulos do app, com `AppShell` | Sim |
+
+**Página inicial (`/`).** Especificação em `docs/specs/pagina-inicial.md`. Todo texto vem de `lib/landing/content.ts`; os componentes ficam em `components/landing/`. Direção visual "Vidro sobre branco" (01/12/2026): campo quase branco (`--popover` sobre os estratos) e lâminas brancas sem blur, com borda azul-névoa; só o topo (`glass-painel`, quase opaco) tem blur. Classes da direção em `components/landing/styles.ts`. Sem formulário: o login continua em `/login/`.
+
+**Mídia pública (`public/onboarding/`).** 14 vídeos (`videos/*.mp4`, 33 MB) e 14 pôsteres (`posters/*.jpg`) servidos pela KingHost como arquivos estáticos; o build copia a pasta para `out/onboarding/`. Os players usam `preload="none"`: nada é baixado antes do clique. Os vídeos mostram dados reais e ficam públicos por decisão de 27/11/2026 (D2 da especificação). O teste `lib/landing/content.test.ts` confere a existência dos arquivos e os limites de tamanho.
+
 Cada projeto pode ter um canal no Discord (`projects.discord_channel_id`), e um canal pode ter mais de um projeto (I1, DP1). A rotina diária lê e resume cada canal uma vez e grava o mesmo resumo em `project_context_entries` de cada projeto do canal (único por `project_id` + `source_ref`).
 
 Desde 05/10/2026 os JWT são assinados em ES256. A chave HS256 anterior fica mantida até a migração das chaves de API.
@@ -49,7 +65,7 @@ O Discord é uma segunda identidade do **mesmo** usuário no Supabase Auth, e o 
 - **A, automática:** ao entrar com o Discord, o Supabase liga a identidade à conta com o mesmo e-mail, desde que o Discord informe o e-mail como verificado. Com e-mail não verificado ou sem conta correspondente, o Supabase tentaria criar um usuário, e o cadastro fechado recusa (H6).
 - **B, manual:** em `/conta/` ("Minha conta"), `linkIdentity` liga o Discord à sessão atual. Depende de `enable_manual_linking`, que em produção é o "Allow manual linking" do painel.
 - **Desvincular:** `unlinkIdentity`, bloqueado quando o Discord é a única identidade. **Quando o e-mail verificado do Discord é igual ao da conta, desvincular não impede o acesso:** o próximo "Entrar com Discord" vincula de novo pela regra A. Para tirar o acesso de alguém, desative o perfil. A RLS bloqueia o Prisma, e `profile_by_discord_id` recusa o Hermes.
-- **Retorno do OAuth:** o login volta para `/login/` (com sessão segue para `/`; com erro, mostra o motivo) e o vínculo volta para `/conta/`.
+- **Retorno do OAuth:** o login volta para `/login/` (com sessão segue para `/meu-painel/`; com erro, mostra o motivo) e o vínculo volta para `/conta/`.
 - **Externos:** não veem o bloco Discord em `/conta/`, porque o assistente do Prisma é só para internos.
 - **Testes em produção (12/11/2026):**
   - **Passaram:** Discord sem conta foi recusado ("Signups not allowed"), a vinculação A funcionou para dois usuários e o perfil inativo vinculado caiu em "Acesso pendente".

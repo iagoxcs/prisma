@@ -1,0 +1,10 @@
+[Unit]
+Description=Prisma: bot de melhorias às 01:00 (America/Sao_Paulo), analisando o dia anterior
+
+[Timer]
+OnCalendar=*-*-* 01:00:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

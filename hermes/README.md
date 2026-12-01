@@ -13,6 +13,14 @@ Plugin nativo com as ferramentas do Prisma. Cada uma chama o `ai-gateway` (Supab
 - **Áudio (Etapa 6):** o plugin registra o provedor de transcrição `prisma_stt` (`stt.provider: prisma_stt` no `config.yaml`). Antes de enviar o áudio, confere que a conversa é DM e que o autor está vinculado (`whoami` no gateway); senão o áudio não sai da VPS. A mensagem de voz (ogg/opus) é convertida para mp3 com ffmpeg e transcrita pela API de transcrição da OpenAI (`gpt-4o-transcribe`, `language=pt`; DP5, plugin 0.9.0), com a chave em `PRISMA_STT_OPENAI_KEY` no `.env` do Docker. O modelo pode ser trocado por `PRISMA_STT_MODEL`. Até a 0.8.0 ia ao Gemini pelo router da Hostinger. A última transcrição de cada usuário fica 30 minutos em memória, e `prisma_registrar_transcricao` grava esse texto literal no contexto do projeto (tipo transcrição), também com código. Só mensagens de voz: arquivos de áudio anexados não são transcritos.
 - **Telemetria de uso (O5, plugin 0.8.0):** o plugin conta os tokens (DP3; desde a DP4 o bot usa a API do Claude, e o modelo aparece como `claude-sonnet-5-5`). Os hooks do Hermes `post_api_request` e `post_auxiliary_call` entregam o modelo e o uso (entrada, saída, leitura e escrita de cache) de cada chamada do bot; a transcrição soma o uso da própria resposta. Os números ficam num buffer em memória por dia (Brasília), fonte e modelo e vão ao gateway (`record_usage`) a cada 10 minutos e ao encerrar, só no processo `gateway run`. Nenhum conteúdo de mensagem entra. Se o gateway falhar, os números voltam ao buffer (até 500 combinações e 7 dias); a linha "prisma: telemetria de uso não enviada (código)" aparece no log. Chamadas de outros processos (`hermes chat` na VPS) não são contadas.
 
+- **Onda 11 (plugin 0.15.0, 01/12/2026):** correções do backlog do Agente Prisma.
+  - Anexos: `prisma_ler_arquivo`, `prisma_registrar_arquivo` e `prisma_anexar_arquivo` aceitam o caminho em `caminho` ou `path`. O Hermes avisa o anexo em inglês ("It is saved at:") e o modelo às vezes mandava `path`, que o schema recusava sem chamar a ferramenta. Sem nenhum dos dois, a ferramenta responde como achar o caminho.
+  - Ferramentas de ponte: a descrição de cada ferramenta e o `SOUL.md` dizem que `tool_search` e `tool_describe` nunca vão dentro de `tool_call` (o Hermes recusa).
+  - Áudio: `prisma_ver_transcricao` devolve ao assistente o texto da última mensagem de voz (30 minutos), e `prisma_registrar_transcricao` mostra o texto que vai gravar. Antes o assistente gravava sem ver o conteúdo.
+  - Responsável pelo nome: `prisma_buscar_pessoa` procura entre os internos ativos (gateway `search_users`), sem acento e por nome parcial. Com mais de um candidato ou nenhum, o assistente pergunta antes de gravar.
+  - Tarefa pessoal: `prisma_criar_tarefa_pessoal` propõe uma tarefa em Minhas Tarefas de quem pediu (gateway `create_personal_task`), com a mesma prévia e o mesmo ✅.
+  - Histórico do canal: `prisma_ler_canal` lê pela API REST do Discord as mensagens de pessoas do canal ou tópico em que o bot foi chamado, num período de até 7 dias (horário de Brasília), até 500 mensagens. Não lê outros canais nem a DM: nesses casos, o assistente pede para chamar @prisma no canal ou colar o texto. Usa a permissão de ver o histórico, que o bot já tem para a rotina diária. Desde a 0.15.1: chamado com @ num canal, o Hermes abre um tópico e a conversa segue nele; se o tópico foi criado pelo próprio bot (`owner_id` igual ao id do bot, conferido na API), a ferramenta lê o canal de origem do tópico, e num tópico aberto por uma pessoa lê o próprio tópico.
+
 - O autor vem do contexto da sessão do Hermes (`HERMES_SESSION_USER_ID`), nunca de argumento do LLM (spike S1).
 - Fora do Discord, a ferramenta recusa sem chamar o gateway. Até a 0.9.0 as ferramentas recusavam também fora da DM ("dados de projeto só por DM", 11/11/2026); a DP6 (24/11/2026) liberou os canais.
 - O segredo `HERMES_GATEWAY_SECRET` fica no `.env` do Hermes na VPS e nos Secrets das Edge Functions; nunca no repositório.
@@ -39,6 +47,18 @@ Depois, reinicie o container (`docker compose restart` em `/docker/hermes-agent-
 No `config.yaml`, `discord.dm_role_auth_guild` aponta para o servidor do Prisma. Assim quem tem o papel **Prisma IA** consegue falar com o bot por DM; sem essa opção, DMs aceitam só os IDs de `DISCORD_ALLOWED_USERS`.
 
 Canais (DP6, 25/11/2026): no `data/.env` do Hermes, `DISCORD_REQUIRE_MENTION=true` continua e a linha `DISCORD_ALLOWED_CHANNELS` fica comentada. Assim o bot responde em qualquer canal do servidor quando chamado com @menção (até então, só no canal `1570163994159751409`). Para voltar a restringir, descomente a linha com os IDs dos canais (separados por vírgula) e reinicie o container. Backup da configuração anterior e do plugin 0.9.0 em `/docker/hermes-agent-iipr-backup-20261125/`.
+
+## `SOUL.md`
+
+Instrução de sistema do Hermes (`data/SOUL.md` na VPS): o texto padrão do Hermes mais um bloco curto do Prisma (onda 11): responder em português, chamar `tool_search` e `tool_describe` direto, passar o caminho do anexo em `caminho`, usar `prisma_ver_transcricao` para áudio, `prisma_buscar_pessoa` para responsável, `prisma_criar_tarefa_pessoal` para Minhas Tarefas, `prisma_ler_canal` só no canal da conversa, e nunca prometer o que nenhuma ferramenta faz. Fica no contexto de toda conversa, então precisa continuar curto (custo de tokens).
+
+```bash
+# na máquina local, a partir da raiz do repositório (backup do atual antes)
+ssh iago@187.127.8.245 'sudo cp /docker/hermes-agent-iipr/data/SOUL.md /root/SOUL.md.bak-$(date +%Y%m%d)'
+cat hermes/SOUL.md | ssh iago@187.127.8.245 'sudo tee /docker/hermes-agent-iipr/data/SOUL.md >/dev/null && sudo chown 10000:10000 /docker/hermes-agent-iipr/data/SOUL.md'
+```
+
+Vale depois de reiniciar o container (`docker compose restart` em `/docker/hermes-agent-iipr`).
 
 ## `skills/`
 
@@ -93,7 +113,7 @@ Rotina diária da Etapa 4: para cada canal preenchido como **Canal do Discord** 
 - Idempotente: reexecutar o mesmo dia atualiza a mesma entrada de cada projeto (`source_ref = canal:data`, único por projeto).
 - Relatório em `#prisma-operacao` (sucesso ou falha por projeto, falha de leitura ou resumo por canal e canais do servidor sem projeto) e auditoria em `ai_actions_log` com `source = 'routine'`. O journald guarda só contagens e códigos. Um projeto com falha na gravação não impede os outros do mesmo canal.
 - Mensagens de bots, inclusive as do próprio assistente, ficam fora do resumo.
-- Testes offline (tudo simulado, sem Discord, LLM nem gateway), a partir da raiz do repositório: `python -m unittest discover -s hermes/routine`. No Windows, sem base de fusos no sistema: `uv run --no-project --with tzdata python -m unittest discover -s hermes/routine`. O arquivo de teste não vai para a VPS (a instalação copia só os três arquivos abaixo).
+- Testes offline (tudo simulado, sem Discord, LLM nem gateway), a partir da raiz do repositório: `python -m unittest discover -s hermes/routine`. No Windows, sem base de fusos no sistema: `uv run --no-project --with tzdata python -m unittest discover -s hermes/routine`. Os arquivos de teste não vão para a VPS (a instalação copia só o script e as unidades do systemd).
 
 ### Instalação na VPS
 
@@ -101,7 +121,7 @@ O timer roda às **00:30 (America/Sao_Paulo)** e resume o dia anterior inteiro. 
 
 ```bash
 # na máquina local, a partir da raiz do repositório
-tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-routine.service /tmp/pr/prisma-routine.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
+tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer prisma-semana.service prisma-semana.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-*.service /tmp/pr/prisma-*.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
 ```
 
 As variáveis ficam em `/etc/prisma-routine.env` (root, 600): `ROUTINE_SECRET`, `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `OPS_CHANNEL_ID` (#prisma-operacao), `DISCORD_GUILD_ID` e `ROUTINE_IGNORE_CHANNELS` (IDs que não geram alerta de canal sem projeto, como #prisma-ia). Ao rotacionar o token do bot ou a chave da Anthropic, atualize também este arquivo. O `ROUTINE_SECRET` precisa ser o mesmo nos Secrets das Edge Functions.
@@ -113,4 +133,42 @@ journalctl -u prisma-routine.service -n 50            # resultado
 # outro dia ou simulação, com as mesmas variáveis:
 sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
   /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --date 2026-11-12 --dry-run
+```
+
+### Lista da próxima semana (P19)
+
+O mesmo script, com `--job semana`, roda toda **sexta às 10:00 (America/Sao_Paulo)** pelo timer `prisma-semana.timer`. Pede ao `ai-gateway` (`routine_week_tasks`) as tarefas de projeto abertas (A Fazer, Fazendo) com prazo de segunda a domingo da semana seguinte, para cada pessoa ativa e interna com Discord vinculado, e manda uma DM a cada uma.
+
+- O Haiku só redige o texto a partir da lista (prompt com a lista como dado). Se o modelo falhar, passar de 1.900 caracteres ou deixar alguma tarefa de fora, vai a lista montada no código.
+- Quem não tem tarefa recebe um aviso curto, sem LLM. Quem não vinculou o Discord não recebe; o relatório no `#prisma-operacao` conta essas pessoas.
+- Mesmas variáveis e o mesmo endurecimento (`DynamicUser`) da rotina diária.
+
+```bash
+sudo systemctl enable --now prisma-semana.timer       # liga o agendamento
+# simulação (imprime as DMs, não envia) e teste real só para um ID do Discord:
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job semana --dry-run
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job semana --only-user 1570233296648937472
+journalctl -u prisma-semana.service -n 50
+```
+
+### Bot de melhorias (P20)
+
+Com `--job melhorias`, o mesmo script roda todo dia às **01:00 (America/Sao_Paulo)** pelo timer `prisma-melhorias.timer`, depois da rotina diária. Lê no `state.db` do Hermes, em modo só leitura, as conversas do Discord do dia anterior e separa três sinais:
+
+- erro técnico: ferramenta com `"ok": false` ou `error`, ou turno que falhou;
+- recusa ou "não consigo" do assistente;
+- pedido repetido ou reclamação logo depois de uma resposta.
+
+Só esses trechos vão ao Haiku. Antes, o script corta cada trecho e tira menções, IDs, e-mails e links. O Haiku agrupa os casos e propõe até 8 melhorias, e cada uma vai numa DM para Iago (`IMPROVEMENTS_DM_USER_ID`), sem trecho da conversa nem autor. Aprovar é reagir com ✅; nada é aplicado automaticamente. Sem casos, não há DM. O `#prisma-operacao` recebe uma linha com a contagem.
+
+O serviço roda como root só com a capacidade `CAP_DAC_READ_SEARCH`, que lê a pasta 0700 do Hermes mas não escreve em arquivo de outro usuário. O uid 10000, dono da pasta, não tem entrada no `passwd` do host, então o systemd não consegue usá-lo. O sistema de arquivos inteiro fica só leitura (`ProtectSystem=strict`).
+
+```bash
+sudo systemctl enable --now prisma-melhorias.timer    # liga o agendamento
+# simulação (imprime as melhorias, não envia), para um dia qualquer:
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p CapabilityBoundingSet=CAP_DAC_READ_SEARCH -p ProtectSystem=strict \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job melhorias --date 2026-11-30 --dry-run
+journalctl -u prisma-melhorias.service -n 50
 ```

@@ -12,6 +12,8 @@ import { MSG_ERROR, MSG_OK, ROW_LIST, SELECT_CLASS } from "@/lib/ui";
 import { useQuery } from "@/lib/use-query";
 import { ROLE_LABEL, type Profile, type UserRole } from "@/types/domain";
 import { Select } from "@/components/ui/select";
+import { UserAvatar } from "@/components/ui/user-avatar";
+import { useAvatarUrls } from "@/lib/avatar";
 
 const ROLES = Object.keys(ROLE_LABEL) as UserRole[];
 
@@ -32,8 +34,8 @@ async function callAdmin(body: Record<string, string>) {
 
 export function UsersTab() {
   const { profile } = useAuth();
-  const users = useQuery<Profile[]>(
-    () => getSupabase().from("profiles").select("id, name, job_title, role, is_external, active").order("name"),
+  const users = useQuery<(Profile & { avatar_path: string | null })[]>(
+    () => getSupabase().from("profiles").select("id, name, job_title, role, is_external, active, avatar_path").order("name"),
     [],
   );
   const auth = useQuery<AuthInfo[]>(async () => {
@@ -54,6 +56,7 @@ export function UsersTab() {
   const [removing, setRemoving] = useState<Profile | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const avatarUrls = useAvatarUrls((users.data ?? []).map((u) => u.avatar_path));
   const info = new Map((auth.data ?? []).map((a) => [a.id, a]));
   const q = search.trim().toLowerCase();
   const list = (users.data ?? []).filter(
@@ -134,17 +137,20 @@ export function UsersTab() {
           return (
             <li key={u.id} className="surface-card space-y-3 px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="min-w-0">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className={u.active ? "text-[0.9375rem] font-medium" : "text-[0.9375rem] font-medium text-muted-foreground"}>{u.name}</span>
-                    {self && <span className="text-[0.8125rem] text-muted-foreground">(você)</span>}
-                    {!u.active && <span className="rounded-md bg-secondary px-2 text-xs font-medium text-secondary-foreground">Inativo</span>}
-                  </span>
-                  <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[0.8125rem] text-muted-foreground">
-                    <span>{a?.email ?? "—"}</span>
-                    {u.job_title && <span>{u.job_title}</span>}
-                    <span>
-                      Último acesso: {a?.last_sign_in_at ? <span className="num">{dateTime(a.last_sign_in_at)}</span> : "nunca"}
+                <span className="flex min-w-0 items-center gap-3">
+                  <UserAvatar name={u.name} url={u.avatar_path ? avatarUrls.get(u.avatar_path) : null} />
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className={u.active ? "text-[0.9375rem] font-medium" : "text-[0.9375rem] font-medium text-muted-foreground"}>{u.name}</span>
+                      {self && <span className="text-[0.8125rem] text-muted-foreground">(você)</span>}
+                      {!u.active && <span className="rounded-md bg-secondary px-2 text-xs font-medium text-secondary-foreground">Inativo</span>}
+                    </span>
+                    <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[0.8125rem] text-muted-foreground">
+                      <span>{a?.email ?? "—"}</span>
+                      {u.job_title && <span>{u.job_title}</span>}
+                      <span>
+                        Último acesso: {a?.last_sign_in_at ? <span className="num">{dateTime(a.last_sign_in_at)}</span> : "nunca"}
+                      </span>
                     </span>
                   </span>
                 </span>

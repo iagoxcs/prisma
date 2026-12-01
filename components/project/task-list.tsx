@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Trash2, X } from "lucide-react";
 import { Pagination } from "@/components/pagination";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -9,11 +9,13 @@ import { Input } from "@/components/ui/input";
 import { getSupabase } from "@/lib/supabase/client";
 import { shortDate } from "@/lib/format";
 import { categoryColor, OVERDUE_BADGE, TASK_STATUS_DOT } from "@/lib/theme/status";
-import { MSG_ERROR, SELECT_CLASS } from "@/lib/ui";
+import { MSG_ERROR, MSG_OK, SELECT_CLASS } from "@/lib/ui";
 import { usePageSize } from "@/lib/use-page-size";
 import { cn } from "@/lib/utils";
 import { BOARD_STATUSES, isOpenTask, TASK_STATUS_LABEL, todayISO, type Category, type Person, type Task, type TaskStatus } from "@/types/domain";
 import { Select } from "@/components/ui/select";
+import { UserAvatar } from "@/components/ui/user-avatar";
+import { useAvatarUrls } from "@/lib/avatar";
 
 type SortKey = "title" | "category" | "status" | "assignee" | "start" | "due";
 type Sort = { key: SortKey; dir: "asc" | "desc" };
@@ -35,6 +37,7 @@ export function TaskList({
   categories,
   people,
   onOpen,
+  canSelect = false,
   canBulkDelete = false,
   onChanged,
 }: {
@@ -42,7 +45,9 @@ export function TaskList({
   categories: Category[];
   people: Person[];
   onOpen: (id: string) => void;
-  /** Seleção múltipla e exclusão em lote (só administradores; o banco também valida via RLS). */
+  /** Seleção múltipla e troca de status em lote (equipe interna; a RLS decide quais tarefas cada um altera). */
+  canSelect?: boolean;
+  /** Exclusão em lote (só administradores; o banco também valida via RLS). */
   canBulkDelete?: boolean;
   onChanged?: () => void;
 }) {
@@ -57,9 +62,18 @@ export function TaskList({
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [bulkStatus, setBulkStatus] = useState<TaskStatus | "">("");
+  const [applying, setApplying] = useState(false);
+  const selectable = canSelect || canBulkDelete;
 
   const cats = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
+  const avatarUrls = useAvatarUrls(people.map((p) => p.avatar_path));
+  const photoOf = useMemo(
+    () => new Map(people.flatMap((p) => (p.avatar_path && avatarUrls.has(p.avatar_path) ? [[p.id, avatarUrls.get(p.avatar_path)!]] : []))),
+    [people, avatarUrls],
+  );
   const today = todayISO();
 
   const rows = useMemo(() => {
@@ -121,9 +135,49 @@ export function TaskList({
       return n;
     });
 
+  // Troca o status das selecionadas: cada uma vai para o fim da coluna nova, na ordem em que aparece na Lista.
+  async function applyStatus() {
+    if (!bulkStatus) return;
+    const target = bulkStatus;
+    const order = new Map(rows.map((t, i) => [t.id, i]));
+    const moving = tasks
+      .filter((t) => picked.has(t.id) && t.status !== target)
+      .sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.position - b.position);
+    setError(null);
+    setNotice(null);
+    if (!moving.length) {
+      setNotice(`As tarefas selecionadas já estão em ${TASK_STATUS_LABEL[target]}.`);
+      return;
+    }
+    setApplying(true);
+    const last = Math.max(0, ...tasks.filter((t) => t.status === target).map((t) => t.position));
+    const supabase = getSupabase();
+    const results = await Promise.all(
+      moving.map((t, i) => supabase.from("tasks").update({ status: target, position: last + i + 1 }).eq("id", t.id).select("id")),
+    );
+    setApplying(false);
+    // RLS filtra em silêncio: só conta como alterada a tarefa que voltou na resposta.
+    const changed = new Set(results.flatMap((r) => (r.data ?? []).map((x) => x.id)));
+    const failed = results.find((r) => r.error)?.error;
+    setPicked((s) => new Set([...s].filter((i) => !changed.has(i))));
+    if (changed.size) {
+      setNotice(`${changed.size} ${changed.size === 1 ? "tarefa alterada" : "tarefas alteradas"} para ${TASK_STATUS_LABEL[target]}.`);
+      setBulkStatus("");
+    }
+    if (changed.size < moving.length) {
+      const n = moving.length - changed.size;
+      setError(
+        `${n} ${n === 1 ? "tarefa não pôde ser alterada" : "tarefas não puderam ser alteradas"} (sem permissão ou já removidas)` +
+          (failed ? `: ${failed.message}` : "."),
+      );
+    }
+    onChanged?.();
+  }
+
   async function removeSelected() {
     setDeleting(true);
     setError(null);
+    setNotice(null);
     const { data, error: err } = await getSupabase().from("tasks").delete().in("id", selected).select("id");
     setDeleting(false);
     setConfirming(false);
@@ -181,21 +235,40 @@ export function TaskList({
         </Select>
       </div>
 
-      {canBulkDelete && selected.length > 0 && (
+      {selectable && selected.length > 0 && (
         <div role="region" aria-label="Ações em lote" className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-2">
           <span className="text-sm">
             <span className="num">{selected.length}</span> {selected.length === 1 ? "tarefa selecionada" : "tarefas selecionadas"}
           </span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Novo status das tarefas selecionadas"
+              className={cn(SELECT_CLASS, "h-9")}
+              value={bulkStatus}
+              disabled={applying}
+              onChange={(e) => setBulkStatus(e.target.value as TaskStatus | "")}
+            >
+              <option value="">Alterar status para…</option>
+              {BOARD_STATUSES.map((s) => (
+                <option key={s} value={s}>{TASK_STATUS_LABEL[s]}</option>
+              ))}
+              <option value="cancelled">{TASK_STATUS_LABEL.cancelled}</option>
+            </Select>
+            <Button type="button" size="sm" disabled={!bulkStatus || applying} onClick={applyStatus}>
+              <Check strokeWidth={1.75} aria-hidden /> {applying ? "Aplicando…" : "Aplicar"}
+            </Button>
             <Button type="button" variant="outline" size="sm" onClick={() => setPicked(new Set())}>
               <X strokeWidth={1.75} aria-hidden /> Limpar seleção
             </Button>
-            <Button type="button" variant="destructive" size="sm" onClick={() => setConfirming(true)}>
-              <Trash2 strokeWidth={1.75} aria-hidden /> Excluir selecionadas
-            </Button>
+            {canBulkDelete && (
+              <Button type="button" variant="destructive" size="sm" onClick={() => setConfirming(true)}>
+                <Trash2 strokeWidth={1.75} aria-hidden /> Excluir selecionadas
+              </Button>
+            )}
           </div>
         </div>
       )}
+      {notice && <p role="status" className={MSG_OK}>{notice}</p>}
       {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
 
       {rows.length === 0 ? (
@@ -205,7 +278,7 @@ export function TaskList({
           <table className="w-full min-w-[46rem] text-left text-sm">
             <thead>
               <tr className="border-b">
-                {canBulkDelete && (
+                {selectable && (
                   <th scope="col" className="w-10 pl-4">
                     <input
                       type="checkbox"
@@ -248,7 +321,7 @@ export function TaskList({
                 const overdue = isOpenTask(t.status) && !!t.due_date && t.due_date < today;
                 return (
                   <tr key={t.id} className={cn("h-13 border-b last:border-b-0", picked.has(t.id) && "bg-muted/60")}>
-                    {canBulkDelete && (
+                    {selectable && (
                       <td className="w-10 pl-4">
                         <input
                           type="checkbox"
@@ -284,7 +357,16 @@ export function TaskList({
                         {TASK_STATUS_LABEL[t.status]}
                       </span>
                     </td>
-                    <td className="px-4">{t.assignee_id ? (names.get(t.assignee_id) ?? "—") : <span className="text-muted-foreground">—</span>}</td>
+                    <td className="px-4">
+                      {t.assignee_id && names.has(t.assignee_id) ? (
+                        <span className="flex items-center gap-2 whitespace-nowrap">
+                          <UserAvatar name={names.get(t.assignee_id)!} url={photoOf.get(t.assignee_id)} size="xs" />
+                          {names.get(t.assignee_id)}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
                     <td className="num px-4 whitespace-nowrap">{t.start_date ? shortDate(t.start_date) : <span className="text-muted-foreground">—</span>}</td>
                     <td className="px-4 whitespace-nowrap">
                       {!t.due_date ? (

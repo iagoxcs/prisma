@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { AuthCard } from "@/components/auth-card";
+import { PANEL_ROUTE } from "@/lib/routes";
 import { getSupabase } from "@/lib/supabase/client";
 import { ORG_NAME } from "@/lib/settings";
 import { MSG_ERROR } from "@/lib/ui";
@@ -52,11 +53,11 @@ function LoginForm() {
     }
     // getSession() aguarda a troca do ?code= pela sessão (detectSessionInUrl).
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) router.replace("/");
+      if (data.session) router.replace(PANEL_ROUTE);
       else setBusy(false);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN") setTimeout(() => router.replace("/"), 0);
+      if (event === "SIGNED_IN") setTimeout(() => router.replace(PANEL_ROUTE), 0);
     });
     return () => sub.subscription.unsubscribe();
   }, [params, router]);
@@ -68,7 +69,7 @@ function LoginForm() {
     const { error } = await getSupabase().auth.signInWithPassword({ email, password });
     setBusy(false);
     if (error) setError("E-mail ou senha inválidos.");
-    else router.replace("/");
+    else router.replace(PANEL_ROUTE);
   }
 
   async function signInWithDiscord() {

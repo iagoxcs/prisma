@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   closestCorners,
   DndContext,
@@ -25,7 +26,9 @@ import { useAuth } from "@/components/auth-provider";
 import { TaskImport } from "@/components/project/task-import";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { initials, shortDate } from "@/lib/format";
+import { shortDate } from "@/lib/format";
+import { useAvatarUrls } from "@/lib/avatar";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { getSupabase } from "@/lib/supabase/client";
 import { categoryColor, OVERDUE_BADGE, TASK_STATUS_DOT } from "@/lib/theme/status";
 import { MSG_ERROR, SEGMENT_ITEM, SELECT_CLASS } from "@/lib/ui";
@@ -55,6 +58,15 @@ class MousePointerSensor extends PointerSensor {
       handler: ({ nativeEvent: e }: { nativeEvent: PointerEvent }) => e.pointerType !== "touch" && e.isPrimary && e.button === 0,
     },
   ];
+}
+
+const noSubscribe = () => () => {};
+
+// O card arrastado (DragOverlay) usa position: fixed. Dentro da lâmina de vidro, o backdrop-filter vira o bloco de
+// contenção do fixed e o card aparece deslocado para a direita e para baixo; no body ele acompanha o ponteiro.
+export function BodyPortal({ children }: { children: ReactNode }) {
+  const client = useSyncExternalStore(noSubscribe, () => true, () => false);
+  return client ? createPortal(children, document.body) : null;
 }
 
 function useReducedMotion() {
@@ -138,6 +150,12 @@ export function Kanban({
   }, [tasks]);
 
   const nameOf = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
+  // Foto de perfil (P18) no lugar das iniciais; sem foto, o avatar mostra as iniciais.
+  const avatarUrls = useAvatarUrls(people.map((p) => p.avatar_path));
+  const photoOf = useMemo(
+    () => new Map(people.flatMap((p) => (p.avatar_path && avatarUrls.has(p.avatar_path) ? [[p.id, avatarUrls.get(p.avatar_path)!]] : []))),
+    [people, avatarUrls],
+  );
   const category = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const today = todayISO();
 
@@ -320,7 +338,7 @@ export function Kanban({
   }
 
   const activeTask = activeId ? byId.get(activeId) : undefined;
-  const card = { category, nameOf, today };
+  const card = { category, nameOf, photoOf, today };
 
   return (
     <div className="space-y-5">
@@ -424,9 +442,11 @@ export function Kanban({
             </Column>
           ))}
         </div>
-        <DragOverlay dropAnimation={reducedMotion ? null : { duration: MOTION_MS, easing: "ease-out" }}>
-          {activeTask && <TaskCard task={activeTask} status={COLUMNS.find((c) => shown[c].includes(activeTask.id)) ?? activeTask.status} overlay {...card} />}
-        </DragOverlay>
+        <BodyPortal>
+          <DragOverlay dropAnimation={reducedMotion ? null : { duration: MOTION_MS, easing: "ease-out" }}>
+            {activeTask && <TaskCard task={activeTask} status={COLUMNS.find((c) => shown[c].includes(activeTask.id)) ?? activeTask.status} overlay {...card} />}
+          </DragOverlay>
+        </BodyPortal>
       </DndContext>
     </div>
   );
@@ -504,7 +524,7 @@ function ColumnAdd({ status, onAdd }: { status: TaskStatus; onAdd: (status: Task
   );
 }
 
-type CardContext = { category: Map<string, Category>; nameOf: Map<string, string>; today: string };
+type CardContext = { category: Map<string, Category>; nameOf: Map<string, string>; photoOf: Map<string, string>; today: string };
 
 function SortableTask({
   task,
@@ -550,6 +570,7 @@ function TaskCard({
   overlay = false,
   category,
   nameOf,
+  photoOf,
   today,
 }: { task: Task; status: TaskStatus; onOpen?: (id: string) => void; handle?: ReactNode; overlay?: boolean } & CardContext) {
   const cat = t.category_id ? category.get(t.category_id) : undefined;
@@ -566,9 +587,7 @@ function TaskCard({
       <span className={cn("text-[0.9375rem] font-medium", status === "done" && "text-muted-foreground")}>{t.title}</span>
       <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-muted-foreground">
         {assignee ? (
-          <span title={assignee} className="num flex size-7 items-center justify-center rounded-full bg-brand-shallow text-xs text-foreground">
-            {initials(assignee)}
-          </span>
+          <UserAvatar name={assignee} url={photoOf.get(t.assignee_id!)} />
         ) : (
           <span>Sem responsável</span>
         )}
