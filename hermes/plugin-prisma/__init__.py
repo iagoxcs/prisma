@@ -25,6 +25,7 @@ Regras (docs/ARQUITETURA.md):
 - Onda 11 (0.15.0): ferramentas de arquivo aceitam `caminho` ou `path`; transcrição volta ao assistente
   (prisma_ver_transcricao); pessoa pelo nome (prisma_buscar_pessoa); tarefa pessoal com prévia
   (prisma_criar_tarefa_pessoal); leitura do histórico do canal da conversa (prisma_ler_canal, até 7 dias).
+- 0.15.1: no tópico que o Hermes abre ao ser chamado com @, prisma_ler_canal lê o canal de origem.
 """
 from __future__ import annotations
 
@@ -1229,6 +1230,37 @@ def _fetch_channel(channel_id: str, start: datetime, end: datetime) -> tuple[lis
     return out[:CHANNEL_READ_MAX_MSGS], len(out) >= CHANNEL_READ_MAX_MSGS
 
 
+_BOT_USER_ID: str | None = None
+
+
+def _bot_user_id() -> str:
+    global _BOT_USER_ID
+    if not _BOT_USER_ID:
+        _BOT_USER_ID = str(_discord("GET", "/users/@me")["id"])
+    return _BOT_USER_ID
+
+
+def _session_ids() -> tuple[str | None, str | None, str | None]:
+    """(tópico, canal, canal pai) da sessão, como o Hermes informa; None quando ausente."""
+    from gateway.session_context import get_session_env as g
+    return (_snowflake_id(g("HERMES_SESSION_THREAD_ID", "")), _snowflake_id(g("HERMES_SESSION_CHAT_ID", "")),
+            _snowflake_id(g("HERMES_SESSION_PARENT_CHAT_ID", "")))
+
+
+def _channel_to_read() -> tuple[str | None, str]:
+    """Qual canal ler e como chamá-lo. Ao ser chamado com @ num canal, o Hermes abre um tópico novo e a conversa
+    segue nele (0.15.1): esse tópico só tem o pedido e as respostas do bot, então o que a pessoa quer é o canal de
+    origem. Tópico criado pelo próprio bot → canal de origem; tópico aberto por uma pessoa → o próprio tópico."""
+    thread, chat, parent = _session_ids()
+    if not thread:
+        return chat, "canal"
+    info = _discord("GET", f"/channels/{thread}") or {}
+    parent = _snowflake_id(str(info.get("parent_id") or "")) or parent
+    if parent and str(info.get("owner_id") or "") == _bot_user_id():
+        return parent, "canal de origem do tópico"
+    return thread, "tópico"
+
+
 def ler_canal(args: dict, **_kw) -> str:
     if _in_dm():
         return _out({"ok": False, "code": "dm_has_no_channel",
@@ -1250,12 +1282,12 @@ def ler_canal(args: dict, **_kw) -> str:
                      "error": f"Leio até {CHANNEL_READ_MAX_DAYS} dias por vez. Divida o período e avise o usuário."})
     if err := _linked_check():
         return err
-    channel = _session_channel()
-    if not channel:
-        return _out({"ok": False, "code": "no_channel", "error": "Não consegui identificar o canal desta conversa."})
     start = datetime(desde.year, desde.month, desde.day, tzinfo=BRT)
     end = datetime(ate.year, ate.month, ate.day, tzinfo=BRT) + timedelta(days=1)
     try:
+        channel, origem = _channel_to_read()
+        if not channel:
+            return _out({"ok": False, "code": "no_channel", "error": "Não consegui identificar o canal desta conversa."})
         msgs, capped = _fetch_channel(channel, start, end)
     except DiscordError:
         return _out({"ok": False, "code": "discord_unavailable",
@@ -1263,10 +1295,10 @@ def ler_canal(args: dict, **_kw) -> str:
                               "de mensagens). Peça ao usuário para colar o texto ou enviar a conversa em arquivo."})
     lines = [line for m in msgs if (line := _message_line(m))]
     text = "\n".join(lines)
-    res = {"ok": True, "periodo": f"{desde.strftime('%d/%m/%Y')} a {ate.strftime('%d/%m/%Y')}",
+    res = {"ok": True, "lido": origem, "periodo": f"{desde.strftime('%d/%m/%Y')} a {ate.strftime('%d/%m/%Y')}",
            "mensagens": len(lines), "aviso": MSG_CHANNEL_DATA, "conteudo": text[:READ_MAX_CHARS]}
     if not lines:
-        res["observacao"] = "Nenhuma mensagem de pessoas neste canal no período."
+        res["observacao"] = f"Nenhuma mensagem de pessoas no {origem} no período."
     if capped:
         res["limite"] = (f"Parei nas primeiras {CHANNEL_READ_MAX_MSGS} mensagens do período; peça um período menor "
                          "para ver o resto.")
@@ -1520,8 +1552,9 @@ TOOLS += [
         ["task_id"])),
     ("prisma_ler_canal", ler_canal, "🧵", _schema(
         "prisma_ler_canal",
-        "Lê as mensagens de pessoas deste canal ou tópico do Discord (onde o bot foi chamado) num período de até 7 "
-        "dias, com data, hora e autor, para resumir, tirar tarefas ou decisões. Só o canal da conversa: não lê outros "
+        "Lê as mensagens de pessoas do canal do Discord onde o bot foi chamado, num período de até 7 dias, com data, "
+        "hora e autor, para resumir, tirar tarefas ou decisões. Se a conversa está no tópico que o bot abriu ao ser "
+        "chamado, lê o canal de origem desse tópico; num tópico aberto por uma pessoa, lê o tópico. Não lê outros "
         "canais nem a DM. Sem 'ate', vai até hoje. Read channel history, ler mensagens do canal, histórico, conversa "
         "de ontem, resumo do canal." + _NOTE,
         {"desde": {**_DATE, "description": "Primeiro dia do período, AAAA-MM-DD (horário de Brasília)."},
