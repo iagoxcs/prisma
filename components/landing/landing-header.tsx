@@ -44,9 +44,11 @@ function useSmoothAnchors() {
 const NAV_LINK =
   "flex min-h-11 shrink-0 items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-150 ease-out hover:bg-accent hover:text-foreground motion-reduce:transition-none";
 
-// O topo fica fixo sobre a lâmina (no app, o painel fica ao lado do conteúdo). Pôsteres escuros passando
-// por baixo escureciam o vidro e apagavam o menu: o fundo do painel aqui é quase opaco, derivado do --popover.
-const OPAQUE_PAINEL = "[--glass-painel:color-mix(in_oklab,var(--popover)_92%,transparent)]";
+// O topo fica fixo sobre o conteúdo (no app, o painel fica ao lado). Pôsteres escuros passando por baixo
+// escureciam o vidro e apagavam o menu: o fundo do painel aqui é quase opaco, derivado do --popover, e a
+// borda segue a das lâminas da página (azul-névoa), já que a borda branca do vidro some sobre o branco.
+const OPAQUE_PAINEL =
+  "[--glass-painel:color-mix(in_oklab,var(--popover)_88%,transparent)] [--glass-edge:color-mix(in_oklab,var(--brand-mist)_35%,transparent)]";
 
 export function LandingHeader() {
   useSmoothAnchors();

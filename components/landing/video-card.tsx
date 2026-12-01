@@ -1,3 +1,4 @@
+import { ANCHOR_OFFSET, CARD } from "@/components/landing/styles";
 import { posterSrc, videoSrc, type LandingVideo } from "@/lib/landing/content";
 import { cn } from "@/lib/utils";
 
@@ -20,12 +21,12 @@ export function VideoPlayer({ video, className }: { video: LandingVideo; classNa
 /** Card de pílula: âncora no id do vídeo (os links "Assistir" apontam para ela). */
 export function VideoCard({ video, index }: { video: LandingVideo; index: number }) {
   return (
-    <article id={video.id} className="surface-card flex scroll-mt-4 flex-col overflow-hidden min-[940px]:scroll-mt-36">
+    <article id={video.id} className={cn(CARD, "flex flex-col overflow-hidden", ANCHOR_OFFSET)}>
       <VideoPlayer video={video} />
       <div className="flex flex-1 flex-col gap-1.5 p-4">
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-[0.9375rem] font-medium">
-            <span className="num text-muted-foreground">{index}.</span> {video.title}
+            <span className="num text-brand-mid">{String(index).padStart(2, "0")}</span> {video.title}
           </h3>
           <span className="num shrink-0 pt-0.5 text-xs text-muted-foreground">{video.duration}</span>
         </div>

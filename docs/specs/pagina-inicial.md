@@ -26,6 +26,8 @@ Criar uma página inicial pública em `https://prisma.ambienteconsulta.com.br/` 
 | D6 | Roadmap | Não há item no `ROADMAP-MELHORIAS.md`. O item é criado nesta entrega (ver seção 10). |
 | D7 | Hospedagem dos vídeos | Arquivos comprimidos em `public/onboarding/videos/` (33 MB, 14 arquivos), servidos pela KingHost. Sem migração e sem Edge Function. |
 | D8 | Assistente no canal | Textos da página seguem a DP6 do roadmap (24/11/2026): o @prisma responde no canal com os mesmos dados da DM. A página recomenda a DM para dados sensíveis (regra 1 do Discord, Boas práticas e dúvida frequente, seção 8). |
+| D9 | Seções retiradas (01/12/2026) | Sem "Ferramentas e links úteis" e sem "Fluxo de trabalho". O conteúdo saiu de `lib/landing/content.ts`; as seções 7 e 8 abaixo ficam como registro da versão anterior. |
+| D10 | Identidade da página (01/12/2026) | Direção "Vidro sobre branco": campo quase branco, lâminas brancas sem blur com borda azul-névoa, seções numeradas (01 a 06), título da abertura maior no desktop. Só o topo tem blur. Sem animação ao rolar. |
 
 ### Comportamento assumido (confirmar se discordar)
 
