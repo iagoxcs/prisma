@@ -1,0 +1,10 @@
+[Unit]
+Description=Prisma: lista da próxima semana toda sexta às 10:00 (America/Sao_Paulo)
+
+[Timer]
+OnCalendar=Fri *-*-* 10:00:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

@@ -93,7 +93,7 @@ Rotina diária da Etapa 4: para cada canal preenchido como **Canal do Discord** 
 - Idempotente: reexecutar o mesmo dia atualiza a mesma entrada de cada projeto (`source_ref = canal:data`, único por projeto).
 - Relatório em `#prisma-operacao` (sucesso ou falha por projeto, falha de leitura ou resumo por canal e canais do servidor sem projeto) e auditoria em `ai_actions_log` com `source = 'routine'`. O journald guarda só contagens e códigos. Um projeto com falha na gravação não impede os outros do mesmo canal.
 - Mensagens de bots, inclusive as do próprio assistente, ficam fora do resumo.
-- Testes offline (tudo simulado, sem Discord, LLM nem gateway), a partir da raiz do repositório: `python -m unittest discover -s hermes/routine`. No Windows, sem base de fusos no sistema: `uv run --no-project --with tzdata python -m unittest discover -s hermes/routine`. O arquivo de teste não vai para a VPS (a instalação copia só os três arquivos abaixo).
+- Testes offline (tudo simulado, sem Discord, LLM nem gateway), a partir da raiz do repositório: `python -m unittest discover -s hermes/routine`. No Windows, sem base de fusos no sistema: `uv run --no-project --with tzdata python -m unittest discover -s hermes/routine`. Os arquivos de teste não vão para a VPS (a instalação copia só o script e as unidades do systemd).
 
 ### Instalação na VPS
 
@@ -101,7 +101,7 @@ O timer roda às **00:30 (America/Sao_Paulo)** e resume o dia anterior inteiro. 
 
 ```bash
 # na máquina local, a partir da raiz do repositório
-tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-routine.service /tmp/pr/prisma-routine.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
+tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer prisma-semana.service prisma-semana.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-*.service /tmp/pr/prisma-*.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
 ```
 
 As variáveis ficam em `/etc/prisma-routine.env` (root, 600): `ROUTINE_SECRET`, `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `OPS_CHANNEL_ID` (#prisma-operacao), `DISCORD_GUILD_ID` e `ROUTINE_IGNORE_CHANNELS` (IDs que não geram alerta de canal sem projeto, como #prisma-ia). Ao rotacionar o token do bot ou a chave da Anthropic, atualize também este arquivo. O `ROUTINE_SECRET` precisa ser o mesmo nos Secrets das Edge Functions.
@@ -113,4 +113,22 @@ journalctl -u prisma-routine.service -n 50            # resultado
 # outro dia ou simulação, com as mesmas variáveis:
 sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
   /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --date 2026-11-12 --dry-run
+```
+
+### Lista da próxima semana (P19)
+
+O mesmo script, com `--job semana`, roda toda **sexta às 10:00 (America/Sao_Paulo)** pelo timer `prisma-semana.timer`. Pede ao `ai-gateway` (`routine_week_tasks`) as tarefas de projeto abertas (A Fazer, Fazendo) com prazo de segunda a domingo da semana seguinte, para cada pessoa ativa e interna com Discord vinculado, e manda uma DM a cada uma.
+
+- O Haiku só redige o texto a partir da lista (prompt com a lista como dado). Se o modelo falhar, passar de 1.900 caracteres ou deixar alguma tarefa de fora, vai a lista montada no código.
+- Quem não tem tarefa recebe um aviso curto, sem LLM. Quem não vinculou o Discord não recebe; o relatório no `#prisma-operacao` conta essas pessoas.
+- Mesmas variáveis e o mesmo endurecimento (`DynamicUser`) da rotina diária.
+
+```bash
+sudo systemctl enable --now prisma-semana.timer       # liga o agendamento
+# simulação (imprime as DMs, não envia) e teste real só para um ID do Discord:
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job semana --dry-run
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job semana --only-user 585185736022687764
+journalctl -u prisma-semana.service -n 50
 ```
