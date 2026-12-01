@@ -14,9 +14,12 @@
 // "Projeto - Cliente" (P13), também nas prévias. O cliente segue a RLS de clients (clients.view).
 // Onda 11: search_users (pessoa pelo nome, people.ts) e create_personal_task (tarefa em Minhas Tarefas do
 // próprio autor, com a mesma prévia e confirmação das tarefas de projeto).
+// Onda 13 (P31, movement.ts): routine_project_movement devolve, por projeto com canal, o movimento das
+// tarefas no período (criadas, concluídas), as atrasadas e as abertas sem responsável ou sem prazo. Só leitura.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
 import { matchPeople } from "./people.ts";
+import { groupMovement, type MovementProject, type MovementRow, periodBounds } from "./movement.ts";
 import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
 import { aggregateUsage, parseRange, parseUsageRows, todayBrt, type UsageRow, UsageError, type UsageSource } from "./usage.ts";
 
@@ -39,6 +42,7 @@ const ROUTINE_TOOLS = [
   "routine_record_usage",
   "routine_usage_summary",
   "routine_week_tasks",
+  "routine_project_movement",
 ] as const;
 type Tool = (typeof TOOLS)[number];
 type Args = Record<string, unknown>;
@@ -847,6 +851,54 @@ async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Pro
       .not("projects.status", "in", "(concluido,cancelado)");
     if (tErr) throw tErr;
     return groupWeekTasks(people ?? [], discordOf, (rows ?? []) as WeekTaskRow[]);
+  }
+
+  // P31: movimento do projeto para o canal. Projetos ativos com canal (mesmo filtro de routine_list_channels);
+  // tarefas abertas (atrasadas, sem responsável, sem prazo) e as criadas ou concluídas no período. Só leitura.
+  if (tool === "routine_project_movement") {
+    let range: { from: string; to: string };
+    try {
+      range = parseWeekRange(args.from, args.to);
+    } catch (e) {
+      if (e instanceof WeekError) throw new GatewayError(400, "invalid_args", e.message);
+      throw e;
+    }
+    const { data: projs, error: pErr } = await db
+      .from("projects")
+      .select("id, name, discord_channel_id, clients(name)")
+      .not("discord_channel_id", "is", null)
+      .not("status", "in", "(concluido,cancelado)")
+      .order("name");
+    if (pErr) throw pErr;
+    const projects: MovementProject[] = (projs ?? []).map((p) => ({
+      project_id: p.id,
+      label: projectLabel(p.name, embeddedName(p.clients)),
+      discord_channel_id: p.discord_channel_id,
+    }));
+    if (!projects.length) return [];
+    const ids = projects.map((p) => p.project_id);
+    const { start, end } = periodBounds(range.from, range.to);
+    const cols = "id, project_id, title, status, due_date, created_at, concluded_at, assignee_id, client_owner";
+    const queries = [
+      db.from("tasks").select(cols).in("project_id", ids).in("status", ["todo", "doing"]),
+      db.from("tasks").select(cols).in("project_id", ids).gte("created_at", start).lt("created_at", end),
+      db.from("tasks").select(cols).in("project_id", ids).eq("status", "done").gte("concluded_at", start)
+        .lt("concluded_at", end),
+    ];
+    const byId = new Map<string, MovementRow>();
+    for (const { data, error } of await Promise.all(queries)) {
+      if (error) throw error;
+      for (const r of (data ?? []) as (MovementRow & { id: string })[]) byId.set(r.id, r);
+    }
+    const rows = [...byId.values()];
+    const assignees = [...new Set(rows.map((r) => r.assignee_id).filter((v): v is string => !!v))];
+    const names = new Map<string, string>();
+    if (assignees.length) {
+      const { data, error } = await db.from("profiles").select("id, name").in("id", assignees);
+      if (error) throw error;
+      for (const p of data ?? []) names.set(p.id, p.name);
+    }
+    return groupMovement(projects, rows, names, range, todayBrt());
   }
 
   if (tool === "routine_list_channels") {
