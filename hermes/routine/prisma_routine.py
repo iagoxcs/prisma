@@ -284,6 +284,15 @@ def unmapped_channels(mapped: set[str]) -> list[str]:
             if c.get("type") == 0 and c["id"] not in mapped and c["id"] not in ignore]
 
 
+def label_of(project: dict) -> str:
+    """Rótulo "Projeto - Cliente" do gateway (P17); sem ele (gateway antigo), só o nome do projeto."""
+    return str(project.get("label") or project["name"])
+
+
+def context_title(day: date, label: str) -> str:
+    return f"Discord: conversas de {day.strftime('%d/%m/%Y')} ({label})"[:200]
+
+
 def group_by_channel(channels: list[dict]) -> dict[str, list[dict]]:
     """Projetos agrupados pelo canal, na ordem em que o gateway os devolve (por nome)."""
     groups: dict[str, list[dict]] = {}
@@ -302,7 +311,7 @@ def run(day: date, dry_run: bool) -> int:
     print(f"{len(channels)} projeto(s) em {len(groups)} canal(is) mapeado(s)")
 
     for channel_id, projects in groups.items():
-        names = [p["name"] for p in projects]
+        names = [label_of(p) for p in projects]
         label = ", ".join(names)
         shared = " (canal compartilhado)" if len(projects) > 1 else ""
 
@@ -339,20 +348,20 @@ def run(day: date, dry_run: bool) -> int:
                     "project_id": p["project_id"],
                     "channel_id": channel_id,
                     "date": day.isoformat(),
-                    "title": f"Discord: conversas de {day.strftime('%d/%m/%Y')}",
+                    "title": context_title(day, label_of(p)),
                     "body": body,
                     "participants": ", ".join(people)[:1000],
                 })
                 verb = "criado" if res["data"].get("created") else "atualizado"
-                report.append(f"- {p['name']}: {len(messages)} mensagens, resumo {verb}{shared}")
+                report.append(f"- {label_of(p)}: {len(messages)} mensagens, resumo {verb}{shared}")
                 print(f"{channel_id} -> {p['project_id']}: {len(messages)} mensagens, {verb}")
             except RoutineError as e:
                 failures += 1
-                report.append(f"- {p['name']}: falha ({e.code}){shared}")
+                report.append(f"- {label_of(p)}: falha ({e.code}){shared}")
                 print(f"{channel_id} -> {p['project_id']}: falha ({e.code})", file=sys.stderr)
             except Exception as e:  # noqa: BLE001
                 failures += 1
-                report.append(f"- {p['name']}: falha (erro inesperado){shared}")
+                report.append(f"- {label_of(p)}: falha (erro inesperado){shared}")
                 print(f"{channel_id} -> {p['project_id']}: erro inesperado ({type(e).__name__})", file=sys.stderr)
 
     if not channels:
