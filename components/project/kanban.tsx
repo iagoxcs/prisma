@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   closestCorners,
   DndContext,
@@ -57,6 +58,15 @@ class MousePointerSensor extends PointerSensor {
       handler: ({ nativeEvent: e }: { nativeEvent: PointerEvent }) => e.pointerType !== "touch" && e.isPrimary && e.button === 0,
     },
   ];
+}
+
+const noSubscribe = () => () => {};
+
+// O card arrastado (DragOverlay) usa position: fixed. Dentro da lâmina de vidro, o backdrop-filter vira o bloco de
+// contenção do fixed e o card aparece deslocado para a direita e para baixo; no body ele acompanha o ponteiro.
+export function BodyPortal({ children }: { children: ReactNode }) {
+  const client = useSyncExternalStore(noSubscribe, () => true, () => false);
+  return client ? createPortal(children, document.body) : null;
 }
 
 function useReducedMotion() {
@@ -432,9 +442,11 @@ export function Kanban({
             </Column>
           ))}
         </div>
-        <DragOverlay dropAnimation={reducedMotion ? null : { duration: MOTION_MS, easing: "ease-out" }}>
-          {activeTask && <TaskCard task={activeTask} status={COLUMNS.find((c) => shown[c].includes(activeTask.id)) ?? activeTask.status} overlay {...card} />}
-        </DragOverlay>
+        <BodyPortal>
+          <DragOverlay dropAnimation={reducedMotion ? null : { duration: MOTION_MS, easing: "ease-out" }}>
+            {activeTask && <TaskCard task={activeTask} status={COLUMNS.find((c) => shown[c].includes(activeTask.id)) ?? activeTask.status} overlay {...card} />}
+          </DragOverlay>
+        </BodyPortal>
       </DndContext>
     </div>
   );

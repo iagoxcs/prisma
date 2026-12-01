@@ -20,7 +20,7 @@ import {
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CalendarDays, GripVertical, ListChecks, Plus, X } from "lucide-react";
-import { placeInColumn } from "@/components/project/kanban";
+import { BodyPortal, placeInColumn } from "@/components/project/kanban";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -219,7 +219,9 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
             </Column>
           ))}
         </div>
-        <DragOverlay>{activeTask && <TaskCard task={activeTask} status={activeTask.status} today={today} overlay />}</DragOverlay>
+        <BodyPortal>
+          <DragOverlay>{activeTask && <TaskCard task={activeTask} status={activeTask.status} today={today} overlay />}</DragOverlay>
+        </BodyPortal>
       </DndContext>
       {editingTask && (
         <EditDialog
