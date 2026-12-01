@@ -591,6 +591,7 @@ export type Database = {
       profiles: {
         Row: {
           active: boolean
+          avatar_path: string | null
           created_at: string
           id: string
           is_external: boolean | null
@@ -601,6 +602,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          avatar_path?: string | null
           created_at?: string
           id: string
           is_external?: boolean | null
@@ -611,6 +613,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          avatar_path?: string | null
           created_at?: string
           id?: string
           is_external?: boolean | null
@@ -1341,6 +1344,7 @@ export type Database = {
         Returns: undefined
       }
       attachment_task_id: { Args: { object_name: string }; Returns: string }
+      avatar_owner_id: { Args: { object_name: string }; Returns: string }
       can_create_in_project: { Args: { pid: string }; Returns: boolean }
       can_edit_task: { Args: { tid: string }; Returns: boolean }
       can_manage_knowledge: { Args: never; Returns: boolean }
