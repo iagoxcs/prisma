@@ -24,3 +24,11 @@ export function initials(name: string) {
   const parts = name.trim().split(/\s+/);
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
+
+// Rótulo "Projeto - Cliente" (mesmo formato do assistente, P13). Sem cliente, ou sem clients.view
+// (a RLS devolve o embed nulo), fica só o nome do projeto.
+export function projectLabel(name: string, client?: string | null) {
+  const n = (name ?? "").trim();
+  const c = (client ?? "").trim();
+  return c ? `${n} - ${c}` : n;
+}
