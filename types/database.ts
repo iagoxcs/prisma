@@ -981,6 +981,105 @@ export type Database = {
           },
         ]
       }
+      task_routines: {
+        Row: {
+          active: boolean
+          anchor_date: string
+          assignee_id: string | null
+          category_id: string | null
+          checklist: Json
+          client_owner: string | null
+          created_at: string
+          created_by: string | null
+          description: string | null
+          end_date: string | null
+          frequency: Database["public"]["Enums"]["routine_frequency"]
+          generated_until: string | null
+          id: string
+          last_day_of_month: boolean
+          lead_days: number
+          project_id: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          anchor_date: string
+          assignee_id?: string | null
+          category_id?: string | null
+          checklist?: Json
+          client_owner?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          end_date?: string | null
+          frequency: Database["public"]["Enums"]["routine_frequency"]
+          generated_until?: string | null
+          id?: string
+          last_day_of_month?: boolean
+          lead_days?: number
+          project_id: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          anchor_date?: string
+          assignee_id?: string | null
+          category_id?: string | null
+          checklist?: Json
+          client_owner?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          end_date?: string | null
+          frequency?: Database["public"]["Enums"]["routine_frequency"]
+          generated_until?: string | null
+          id?: string
+          last_day_of_month?: boolean
+          lead_days?: number
+          project_id?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_routines_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_routines_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_routines_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_routines_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "project_progress"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "task_routines_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       task_shares: {
         Row: {
           created_at: string
@@ -1027,6 +1126,8 @@ export type Database = {
           id: string
           position: number
           project_id: string
+          routine_id: string | null
+          routine_occurrence: string | null
           start_date: string | null
           status: Database["public"]["Enums"]["task_status"]
           title: string
@@ -1044,6 +1145,8 @@ export type Database = {
           id?: string
           position?: number
           project_id: string
+          routine_id?: string | null
+          routine_occurrence?: string | null
           start_date?: string | null
           status?: Database["public"]["Enums"]["task_status"]
           title: string
@@ -1061,6 +1164,8 @@ export type Database = {
           id?: string
           position?: number
           project_id?: string
+          routine_id?: string | null
+          routine_occurrence?: string | null
           start_date?: string | null
           status?: Database["public"]["Enums"]["task_status"]
           title?: string
@@ -1100,6 +1205,13 @@ export type Database = {
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_routine_id_fkey"
+            columns: ["routine_id"]
+            isOneToOne: false
+            referencedRelation: "task_routines"
             referencedColumns: ["id"]
           },
         ]
@@ -1357,6 +1469,10 @@ export type Database = {
       }
       generate_deadline_notifications: { Args: never; Returns: number }
       generate_missing_due_date_notifications: { Args: never; Returns: number }
+      generate_routine_tasks: {
+        Args: { p_routine?: string; p_today?: string }
+        Returns: number
+      }
       has_role: {
         Args: { r: Database["public"]["Enums"]["user_role"] }
         Returns: boolean
@@ -1381,6 +1497,17 @@ export type Database = {
         Returns: undefined
       }
       role_can: { Args: { perm: string }; Returns: boolean }
+      routine_checklist_ok: { Args: { v: Json }; Returns: boolean }
+      routine_due: { Args: { d: string }; Returns: string }
+      routine_occurrence: {
+        Args: {
+          anchor: string
+          freq: Database["public"]["Enums"]["routine_frequency"]
+          k: number
+          last_day: boolean
+        }
+        Returns: string
+      }
       shares_project_with: { Args: { other: string }; Returns: boolean }
     }
     Enums: {
@@ -1391,6 +1518,14 @@ export type Database = {
         | "pausado"
         | "concluido"
         | "cancelado"
+      routine_frequency:
+        | "weekly"
+        | "biweekly"
+        | "monthly"
+        | "bimonthly"
+        | "quarterly"
+        | "semiannual"
+        | "yearly"
       task_status: "todo" | "doing" | "done" | "cancelled"
       user_role: "admin" | "gerente" | "lider" | "consultor" | "externo"
     }
@@ -1527,6 +1662,15 @@ export const Constants = {
         "pausado",
         "concluido",
         "cancelado",
+      ],
+      routine_frequency: [
+        "weekly",
+        "biweekly",
+        "monthly",
+        "bimonthly",
+        "quarterly",
+        "semiannual",
+        "yearly",
       ],
       task_status: ["todo", "doing", "done", "cancelled"],
       user_role: ["admin", "gerente", "lider", "consultor", "externo"],
