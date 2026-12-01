@@ -22,13 +22,14 @@ import { PrismaMark, PrismaWordmark } from "@/components/brand/prisma-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import type { Permission } from "@/lib/permissions";
+import { PANEL_ROUTE } from "@/lib/routes";
 import { ORG_NAME } from "@/lib/settings";
 import { useStoredFlag } from "@/lib/use-stored-flag";
 import { cn } from "@/lib/utils";
 import { ROLE_LABEL } from "@/types/domain";
 
 const NAV = [
-  { href: "/", label: "Meu painel", icon: LayoutDashboard },
+  { href: PANEL_ROUTE, label: "Meu painel", icon: LayoutDashboard },
   { href: "/projetos/", label: "Projetos", icon: Briefcase },
   { href: "/cronograma/", label: "Cronograma", icon: CalendarRange },
   { href: "/indicadores/", label: "Indicadores", icon: ChartColumn, internalOnly: true },
@@ -108,7 +109,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     : /^\/(conhecimento|clientes)(\/|$)/.test(pathname)
       ? "/configuracoes/"
       : pathname;
-  const isActive = (href: string) => (href === "/" ? section === "/" : section.startsWith(href.replace(/\/$/, "")));
+  const isActive = (href: string) => section.startsWith(href.replace(/\/$/, ""));
 
   return (
     <div className="flex min-h-screen gap-5 p-3 md:p-5">
@@ -120,7 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       >
         <Link
-          href="/"
+          href={PANEL_ROUTE}
           className={cn("mb-7 block shrink-0 pt-1 baixa:mb-3", collapsed ? "flex justify-center px-0" : "px-2")}
           aria-label="Prisma, ir para o Meu painel"
           title={collapsed ? "Meu painel" : undefined}
@@ -209,7 +210,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             (dividindo a linha com os ícones, só um ou dois itens cabiam e o resto ficava cortado). */}
         <header className="flex flex-col gap-1 px-1 md:flex-row md:items-center md:justify-end">
           <div className="flex items-center justify-between gap-2 md:contents">
-            <Link href="/" className="flex min-h-11 items-center md:hidden" aria-label="Prisma, ir para o Meu painel">
+            <Link href={PANEL_ROUTE} className="flex min-h-11 items-center md:hidden" aria-label="Prisma, ir para o Meu painel">
               <PrismaMark size={28} />
             </Link>
             <div className="flex items-center gap-1">
