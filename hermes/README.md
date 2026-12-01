@@ -154,7 +154,7 @@ O timer roda às **00:30 (America/Sao_Paulo)** e resume o dia anterior inteiro. 
 
 ```bash
 # na máquina local, a partir da raiz do repositório
-tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer prisma-semana.service prisma-semana.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-*.service /tmp/pr/prisma-*.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
+tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer prisma-semana.service prisma-semana.timer prisma-movimento-dia.service prisma-movimento-dia.timer prisma-movimento-semana.service prisma-movimento-semana.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-*.service /tmp/pr/prisma-*.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
 ```
 
 As variáveis ficam em `/etc/prisma-routine.env` (root, 600): `ROUTINE_SECRET`, `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `OPS_CHANNEL_ID` (#prisma-operacao), `DISCORD_GUILD_ID` e `ROUTINE_IGNORE_CHANNELS` (IDs que não geram alerta de canal sem projeto, como #prisma-ia). Ao rotacionar o token do bot ou a chave da Anthropic, atualize também este arquivo. O `ROUTINE_SECRET` precisa ser o mesmo nos Secrets das Edge Functions.
@@ -205,3 +205,24 @@ sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p Cap
   /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job melhorias --date 2026-11-30 --dry-run
 journalctl -u prisma-melhorias.service -n 50
 ```
+
+### Movimento do projeto no canal (P31)
+
+Com `--job movimento`, o mesmo script posta no canal do Discord de cada projeto ativo com canal o movimento das tarefas, numa mensagem montada no código, sem LLM. Os números vêm do `ai-gateway` (`routine_project_movement`, só leitura).
+
+- **Diária** (`prisma-movimento-dia.timer`, **terça a sexta às 08:00**, `--period dia`): o dia anterior. Só posta no projeto que teve tarefa criada ou concluída nesse dia.
+- **Semanal** (`prisma-movimento-semana.timer`, **segunda às 08:00**, `--period semana`): segunda a domingo da semana anterior. Posta no projeto com qualquer item. Segunda não tem diária.
+- Conteúdo: concluídas e criadas no período, atrasadas (abertas com prazo antes de hoje) e a linha "Abertas sem responsável: N · sem prazo: M". Canceladas ficam fora. Responsável é o primeiro nome do perfil ou o responsável do cliente. Cada lista mostra até 10 itens e "e mais N"; com títulos longos, as listas encolhem até a mensagem caber em 1.900 caracteres. Termina com o link do projeto no Prisma.
+- Canal com vários projetos (I1) recebe uma mensagem por projeto. Canais em `ROUTINE_IGNORE_CHANNELS` ficam fora. A mensagem não marca ninguém (`allowed_mentions` vazio).
+- Relatório em `#prisma-operacao`: projetos postados, sem movimento, ignorados e falhas.
+
+```bash
+sudo systemctl enable --now prisma-movimento-dia.timer prisma-movimento-semana.timer
+# simulação (imprime as mensagens, não posta) e teste real só para um projeto:
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job movimento --period semana --dry-run
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job movimento --period dia --only-project <UUID>
+journalctl -u prisma-movimento-dia.service -n 50
+```
+
