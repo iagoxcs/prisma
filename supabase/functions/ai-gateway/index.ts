@@ -753,12 +753,18 @@ async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Pro
   if (tool === "routine_list_channels") {
     const { data, error } = await db
       .from("projects")
-      .select("id, name, discord_channel_id")
+      .select("id, name, discord_channel_id, clients(name)")
       .not("discord_channel_id", "is", null)
       .not("status", "in", "(concluido,cancelado)")
       .order("name");
     if (error) throw error;
-    return (data ?? []).map((p) => ({ project_id: p.id, name: p.name, discord_channel_id: p.discord_channel_id }));
+    // P17: label "Projeto - Cliente" para o relatório e o resumo (a rotina não tem RLS, então o cliente sempre vem).
+    return (data ?? []).map((p) => ({
+      project_id: p.id,
+      name: p.name,
+      label: projectLabel(p.name, embeddedName(p.clients)),
+      discord_channel_id: p.discord_channel_id,
+    }));
   }
 
   const projectId = uuidArg(args, "project_id", true)!;
