@@ -1,24 +1,35 @@
-"use client";
+import { LandingHeader } from "@/components/landing/landing-header";
+import { LandingHero } from "@/components/landing/landing-hero";
+import {
+  DiscordSection,
+  FeaturesSection,
+  LandingFooter,
+  MethodSection,
+  PracticesSection,
+  PrismaVideosSection,
+  SupportSection,
+  ToolsBlock,
+  WorkflowSection,
+} from "@/components/landing/landing-sections";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useAuth } from "@/components/auth-provider";
-import { PrismaMark } from "@/components/brand/prisma-mark";
-import { LOGIN_ROUTE, PANEL_ROUTE } from "@/lib/routes";
-
-// Provisório (I7, fatia 2): a raiz só encaminha. Na fatia 3 vira a página inicial pública.
-export default function RootRedirect() {
-  const { loading, session } = useAuth();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (loading) return;
-    router.replace(session ? PANEL_ROUTE : LOGIN_ROUTE);
-  }, [loading, session, router]);
-
+// Página inicial pública (I7, docs/specs/pagina-inicial.md). Não redireciona quem tem sessão (P1):
+// o botão principal muda para "Ir para o Meu painel". Superfícies com blur: só o topo e a lâmina.
+export default function HomePage() {
   return (
-    <div className="flex min-h-screen items-center justify-center p-8">
-      <PrismaMark size={40} title="Carregando" className="animate-pulse motion-reduce:animate-none" />
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 p-3 min-[940px]:gap-5 md:p-5">
+      <LandingHeader />
+      <main className="glass-lamina space-y-14 p-4 min-[600px]:p-7">
+        <LandingHero />
+        <MethodSection />
+        <FeaturesSection />
+        <PrismaVideosSection />
+        <DiscordSection />
+        <ToolsBlock />
+        <WorkflowSection />
+        <PracticesSection />
+        <SupportSection />
+        <LandingFooter />
+      </main>
     </div>
   );
 }

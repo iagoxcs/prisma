@@ -38,11 +38,15 @@ Constantes em `lib/routes.ts` (`HOME_ROUTE`, `LOGIN_ROUTE`, `PANEL_ROUTE`). Redi
 
 | Rota | Conteúdo | Exige sessão |
 |---|---|---|
-| `/` | Provisório (I7, fatia 2): com sessão segue para `/meu-painel/`, sem sessão para `/login/`. Na fatia 3 vira a página inicial pública | Não |
+| `/` | Página inicial pública (I7). Não redireciona: com sessão, o botão principal vira "Ir para o Meu painel" | Não |
 | `/login/` | Tela de login; após o login segue para `/meu-painel/` | Não |
 | `/meu-painel/` | Meu painel (grupo `(app)`, com `AppShell`) | Sim |
 | `/recuperar-senha/`, `/redefinir-senha/` | Recuperação de senha; após redefinir segue para `/meu-painel/` | Não |
 | Demais rotas do grupo `(app)` | Módulos do app, com `AppShell` | Sim |
+
+**Página inicial (`/`).** Especificação em `docs/specs/pagina-inicial.md`. Todo texto vem de `lib/landing/content.ts`; os componentes ficam em `components/landing/`. Superfícies com blur: só o topo (`glass-painel`, quase opaco porque fica fixo sobre a lâmina) e a lâmina. Sem formulário: o login continua em `/login/`.
+
+**Mídia pública (`public/onboarding/`).** 14 vídeos (`videos/*.mp4`, 33 MB) e 14 pôsteres (`posters/*.jpg`) servidos pela KingHost como arquivos estáticos; o build copia a pasta para `out/onboarding/`. Os players usam `preload="none"`: nada é baixado antes do clique. Os vídeos mostram dados reais e ficam públicos por decisão de 27/11/2026 (D2 da especificação). O teste `lib/landing/content.test.ts` confere a existência dos arquivos e os limites de tamanho.
 
 Cada projeto pode ter um canal no Discord (`projects.discord_channel_id`), e um canal pode ter mais de um projeto (I1, DP1). A rotina diária lê e resume cada canal uma vez e grava o mesmo resumo em `project_context_entries` de cada projeto do canal (único por `project_id` + `source_ref`).
 
