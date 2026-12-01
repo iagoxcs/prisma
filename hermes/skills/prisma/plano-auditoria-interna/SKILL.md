@@ -1,7 +1,7 @@
 ---
 name: plano-auditoria-interna
 description: "Elaborar o plano de auditoria interna do SGI e, em arquivo separado, o material de conduta do auditor (roteiro de entrevistas, documentos a solicitar, checklist), em Word. Use ao preparar uma auditoria antes do trabalho de campo (internal audit plan, audit program, interview guide)."
-version: 1.0.0
+version: 1.1.0
 author: Ambiente Consultoria
 license: Proprietary
 platforms: [linux]
@@ -59,7 +59,8 @@ unidades e os requisitos avaliados em cada uma.
    única chamada de `clarify`.
 2. Mostre no chat a estrutura do plano e a programação; espere a aprovação.
 3. Gere o plano por `prisma_gerar_arquivo` (`formato: docx`, `modelo: timbrado`, nome como
-   `Plano_Auditoria_Interna_Cliente_rv01`). A programação vai como tabela Markdown.
+   `Plano_Auditoria_Interna_Cliente_rv01`). A programação vai como tabela Markdown. Se o cliente tem modelo
+   próprio de plano e o consultor o enviou, preencha o modelo com `prisma_trabalhar_arquivo`.
 4. Gere o material do auditor à parte (`Material_Auditor_Cliente_rv01`; `modelo: simples` se for só
    interno).
 5. Lacunas (nomes, datas, áreas) ficam como `[A DEFINIR]` no texto e são listadas no fim da resposta.

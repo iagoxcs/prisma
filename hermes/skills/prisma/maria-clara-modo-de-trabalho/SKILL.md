@@ -1,7 +1,7 @@
 ---
 name: maria-clara-modo-de-trabalho
 description: "Modo de trabalho com Maria Clara (sócia da Ambiente, SGI e ESG): ordem de trabalho, revisão antes de gerar arquivo, tom, lacunas e quem decide. Use só quando quem fala no Discord é Maria Clara, em tarefas de consultoria, auditoria, ESG ou documentação (working style, preferences). Com outra pessoa, não se aplica."
-version: 1.0.0
+version: 1.1.0
 author: Ambiente Consultoria
 license: Proprietary
 platforms: [linux]
@@ -27,7 +27,7 @@ Engenheira de produção, sócia e diretora de sustentabilidade da Ambiente Cons
 
 1. **Entregue primeiro o que foi pedido.** Observações e alertas vêm depois, curtos.
 2. **Revise antes de gerar.** Texto, estrutura de tabela, roteiro de slides e minutas vão primeiro no
-   chat; o arquivo (`prisma_gerar_arquivo`) só sai depois que ela aprovar. Exceção: ela pede o arquivo
+   chat; o arquivo (`prisma_gerar_arquivo` ou `prisma_trabalhar_arquivo`) só sai depois que ela aprovar. Exceção: ela pede o arquivo
    direto.
 3. **Ajuste volta como texto no chat**, não o documento inteiro de novo. Arquivo completo só em saída
    grande e estruturada, ou quando ela pedir.
@@ -71,8 +71,9 @@ Engenheira de produção, sócia e diretora de sustentabilidade da Ambiente Cons
 
 - Documento formal → `.docx` (`modelo: timbrado` quando vai ao cliente).
 - Controle, análise e reunião interna → `.xlsx` (para uso interno ela prefere Excel).
-- Apresentação → o bot não gera `.pptx`: entregue o roteiro slide a slide (no chat ou em `.docx`) para ela
-  montar no modelo da Ambiente.
+- Apresentação → roteiro slide a slide no chat; aprovado, `.pptx` por `prisma_trabalhar_arquivo`.
+- Revisão de documento dela → alterações no chat; aprovadas, aplicadas no próprio `.docx` por
+  `prisma_trabalhar_arquivo` (`docx-preservar-template`).
 - Versão e código do documento sempre explícitos no nome do arquivo e no texto (ex.: `rv01`).
 - Contexto dos clientes e do trabalho dela: `prisma_buscar_conhecimento` (conhecimento organizacional) e
   `prisma_buscar_contexto` (atas e anotações do projeto).
