@@ -775,15 +775,16 @@ async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Pro
       .neq("role", "externo");
     if (pErr) throw pErr;
 
+    // A listagem do Auth (listUsers) não traz as identidades; getUserById traz. Poucas pessoas ativas.
     const discordOf = new Map<string, string>();
-    for (let page = 1; page <= 20; page++) {
-      const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 });
-      if (error) throw error;
-      for (const u of data.users) {
-        const d = discordIdOf(u.identities);
-        if (d) discordOf.set(u.id, d);
+    for (const p of people ?? []) {
+      const { data, error } = await db.auth.admin.getUserById(p.id);
+      if (error) {
+        if (error.status === 404) continue; // perfil sem login: fica como "sem Discord"
+        throw error;
       }
-      if (data.users.length < 1000) break;
+      const d = discordIdOf(data.user?.identities);
+      if (d) discordOf.set(p.id, d);
     }
 
     const { data: rows, error: tErr } = await db
