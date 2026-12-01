@@ -1,7 +1,7 @@
 ---
 name: avaliacao-clausula-iso
 description: "Avaliar requisitos ISO cláusula a cláusula e redigir o parágrafo de avaliação (evidência observada, classificação, ação requerida), com quadro em Excel e percentual de conformidade. Use em auditorias integradas ISO 9001, 14001, 45001, 39001, 27001, 37001, 37301 (clause assessment, audit checklist, compliance rate)."
-version: 1.0.0
+version: 1.1.0
 author: Ambiente Consultoria
 license: Proprietary
 platforms: [linux]
@@ -52,6 +52,7 @@ Já foi usado em auditoria integrada 14001/45001 sobre 37 subcláusulas. Antes d
 
 - **Quadro** em `.xlsx` por `prisma_gerar_arquivo`, uma aba por norma, colunas: Cláusula, Requisito,
   Evidência, Classificação, Ação requerida. Nome do arquivo com cliente e revisão
-  (ex.: `Avaliacao_Clausulas_Cliente_rv01`).
+  (ex.: `Avaliacao_Clausulas_Cliente_rv01`). Se pedirem gráfico de aderência por cláusula ou formatação
+  condicional, gere a planilha por `prisma_trabalhar_arquivo`.
 - **Parágrafos** prontos para o relatório, no chat (ver `relatorio-auditoria-interna`).
 - **Pendências de evidência** a solicitar ao cliente, em lista numerada.

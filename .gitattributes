@@ -5,3 +5,5 @@ hermes/skills/** text eol=lf
 hermes/SOUL.md text eol=lf
 # O modelo timbrado (.docx) é binário: sem conversão de fim de linha.
 hermes/plugin-prisma/assets/** binary
+hermes/office-skills/** text eol=lf
+hermes/office-skills/*/templates/** binary

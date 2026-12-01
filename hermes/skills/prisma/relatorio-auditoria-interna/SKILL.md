@@ -1,7 +1,7 @@
 ---
 name: relatorio-auditoria-interna
 description: "Montar o relatório consolidado de auditoria interna do SGI (ISO 9001, 14001, 45001, 39001 e demais) no esqueleto de 9 seções, em Word no papel timbrado da Ambiente. Use ao produzir ou revisar o relatório final de auditoria para o cliente (internal audit report)."
-version: 1.0.0
+version: 1.1.0
 author: Ambiente Consultoria
 license: Proprietary
 platforms: [linux]
@@ -57,8 +57,10 @@ Evidência e Critério sem rótulos), siga o do cliente.
 3. Gere o `.docx` por `prisma_gerar_arquivo` com `modelo: timbrado` (logo e contatos da Ambiente), o
    conteúdo em Markdown (tabelas com `|`, itálico com `*`) e nome com cliente e revisão
    (ex.: `Relatorio_Auditoria_Interna_Cliente_rv01`).
-4. O arquivo sai no timbre da Ambiente, sem a marca "INTERNA" nem o logo do cliente: avise que entram à
-   mão no Word, ou que o texto pode ser colado no modelo do cliente. Nunca invente logo.
+4. O arquivo sai no timbre da Ambiente, sem a marca "INTERNA" nem o logo do cliente. Se o consultor enviar
+   o modelo de relatório do cliente ou o logo, use `prisma_trabalhar_arquivo` com esses arquivos em
+   `arquivos` e o conteúdo aprovado na `tarefa` (cabeçalho com logo Ambiente e marca "INTERNA", logo do
+   cliente só na capa). Sem logo, avise que falta; nunca invente.
 5. Liste no fim, em poucas linhas, lacunas e pendências.
 
 ## Papéis
