@@ -14,6 +14,8 @@ import { usePageSize } from "@/lib/use-page-size";
 import { cn } from "@/lib/utils";
 import { BOARD_STATUSES, isOpenTask, TASK_STATUS_LABEL, todayISO, type Category, type Person, type Task, type TaskStatus } from "@/types/domain";
 import { Select } from "@/components/ui/select";
+import { UserAvatar } from "@/components/ui/user-avatar";
+import { useAvatarUrls } from "@/lib/avatar";
 
 type SortKey = "title" | "category" | "status" | "assignee" | "start" | "due";
 type Sort = { key: SortKey; dir: "asc" | "desc" };
@@ -60,6 +62,11 @@ export function TaskList({
 
   const cats = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
+  const avatarUrls = useAvatarUrls(people.map((p) => p.avatar_path));
+  const photoOf = useMemo(
+    () => new Map(people.flatMap((p) => (p.avatar_path && avatarUrls.has(p.avatar_path) ? [[p.id, avatarUrls.get(p.avatar_path)!]] : []))),
+    [people, avatarUrls],
+  );
   const today = todayISO();
 
   const rows = useMemo(() => {
@@ -284,7 +291,16 @@ export function TaskList({
                         {TASK_STATUS_LABEL[t.status]}
                       </span>
                     </td>
-                    <td className="px-4">{t.assignee_id ? (names.get(t.assignee_id) ?? "—") : <span className="text-muted-foreground">—</span>}</td>
+                    <td className="px-4">
+                      {t.assignee_id && names.has(t.assignee_id) ? (
+                        <span className="flex items-center gap-2 whitespace-nowrap">
+                          <UserAvatar name={names.get(t.assignee_id)!} url={photoOf.get(t.assignee_id)} size="xs" />
+                          {names.get(t.assignee_id)}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
                     <td className="num px-4 whitespace-nowrap">{t.start_date ? shortDate(t.start_date) : <span className="text-muted-foreground">—</span>}</td>
                     <td className="px-4 whitespace-nowrap">
                       {!t.due_date ? (

@@ -14,6 +14,7 @@
 // "Projeto - Cliente" (P13), também nas prévias. O cliente segue a RLS de clients (clients.view).
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
+import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
 import { aggregateUsage, parseRange, parseUsageRows, todayBrt, type UsageRow, UsageError, type UsageSource } from "./usage.ts";
 
 const RATE_LIMIT_PER_MIN = 30; // DV7
@@ -28,7 +29,13 @@ const TOOLS = ["list_projects", "list_tasks", "get_task", "list_members", "searc
 // preview_posted (O3): o plugin informa onde postou a prévia, para retomá-la depois de um reinício.
 const WRITE_TOOLS = ["propose", "commit", "cancel", "whoami", "preview_posted"] as const;
 const RESUME_LIMIT = 200; // O3: prévias devolvidas por resume_previews
-const ROUTINE_TOOLS = ["routine_list_channels", "routine_upsert_context", "routine_record_usage", "routine_usage_summary"] as const;
+const ROUTINE_TOOLS = [
+  "routine_list_channels",
+  "routine_upsert_context",
+  "routine_record_usage",
+  "routine_usage_summary",
+  "routine_week_tasks",
+] as const;
 type Tool = (typeof TOOLS)[number];
 type Args = Record<string, unknown>;
 type Status = "proposed" | "executed" | "denied" | "error";
@@ -750,15 +757,63 @@ async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Pro
     return aggregateUsage(data ?? []);
   }
 
+  // P19: lista da próxima semana. Pessoas ativas e internas com Discord vinculado (identidade do Auth),
+  // cada uma com as próprias tarefas de projeto abertas (A Fazer, Fazendo) com prazo no período,
+  // fora de projetos concluídos ou cancelados. Só leitura.
+  if (tool === "routine_week_tasks") {
+    let range: { from: string; to: string };
+    try {
+      range = parseWeekRange(args.from, args.to);
+    } catch (e) {
+      if (e instanceof WeekError) throw new GatewayError(400, "invalid_args", e.message);
+      throw e;
+    }
+    const { data: people, error: pErr } = await db
+      .from("profiles")
+      .select("id, name")
+      .eq("active", true)
+      .neq("role", "externo");
+    if (pErr) throw pErr;
+
+    // A listagem do Auth (listUsers) não traz as identidades; getUserById traz. Poucas pessoas ativas.
+    const discordOf = new Map<string, string>();
+    for (const p of people ?? []) {
+      const { data, error } = await db.auth.admin.getUserById(p.id);
+      if (error) {
+        if (error.status === 404) continue; // perfil sem login: fica como "sem Discord"
+        throw error;
+      }
+      const d = discordIdOf(data.user?.identities);
+      if (d) discordOf.set(p.id, d);
+    }
+
+    const { data: rows, error: tErr } = await db
+      .from("tasks")
+      .select("title, due_date, status, assignee_id, projects!inner(name, status, clients(name))")
+      .in("status", ["todo", "doing"])
+      .not("assignee_id", "is", null)
+      .gte("due_date", range.from)
+      .lte("due_date", range.to)
+      .not("projects.status", "in", "(concluido,cancelado)");
+    if (tErr) throw tErr;
+    return groupWeekTasks(people ?? [], discordOf, (rows ?? []) as WeekTaskRow[]);
+  }
+
   if (tool === "routine_list_channels") {
     const { data, error } = await db
       .from("projects")
-      .select("id, name, discord_channel_id")
+      .select("id, name, discord_channel_id, clients(name)")
       .not("discord_channel_id", "is", null)
       .not("status", "in", "(concluido,cancelado)")
       .order("name");
     if (error) throw error;
-    return (data ?? []).map((p) => ({ project_id: p.id, name: p.name, discord_channel_id: p.discord_channel_id }));
+    // P17: label "Projeto - Cliente" para o relatório e o resumo (a rotina não tem RLS, então o cliente sempre vem).
+    return (data ?? []).map((p) => ({
+      project_id: p.id,
+      name: p.name,
+      label: projectLabel(p.name, embeddedName(p.clients)),
+      discord_channel_id: p.discord_channel_id,
+    }));
   }
 
   const projectId = uuidArg(args, "project_id", true)!;

@@ -24,6 +24,7 @@ import { placeInColumn } from "@/components/project/kanban";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { SaveStatus } from "@/components/ui/save-status";
 import { shortDate } from "@/lib/format";
 import { useAutosave } from "@/lib/use-autosave";
@@ -162,6 +163,13 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
     onChanged();
   }
 
+  // Seletor no card (celular): leva a tarefa para o fim da coluna escolhida, sem arrastar.
+  function changeStatus(id: string, status: TaskStatus) {
+    if (byId.get(id)?.status === status) return;
+    setError(null);
+    void commit(id, status, [...baseOrder[status], id]);
+  }
+
   async function addToColumn(status: TaskStatus, title: string): Promise<string | null> {
     const max = Math.max(0, ...items.filter((t) => t.status === status).map((t) => t.position));
     const { error } = await getSupabase().from("personal_tasks").insert({ title, status, position: max + 1 });
@@ -202,7 +210,7 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
                 <ul className="flex flex-col gap-2.5">
                   {shown[status].map((id) => {
                     const t = byId.get(id);
-                    return t ? <SortableTask key={id} task={t} status={status} today={today} onOpen={setEditing} /> : null;
+                    return t ? <SortableTask key={id} task={t} status={status} today={today} onOpen={setEditing} onStatus={changeStatus} /> : null;
                   })}
                 </ul>
               </SortableContext>
@@ -296,7 +304,19 @@ function ColumnAdd({ status, onAdd }: { status: TaskStatus; onAdd: (status: Task
   );
 }
 
-function SortableTask({ task, status, today, onOpen }: { task: PersonalTask; status: TaskStatus; today: string; onOpen: (id: string) => void }) {
+function SortableTask({
+  task,
+  status,
+  today,
+  onOpen,
+  onStatus,
+}: {
+  task: PersonalTask;
+  status: TaskStatus;
+  today: string;
+  onOpen: (id: string) => void;
+  onStatus: (id: string, status: TaskStatus) => void;
+}) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn(isDragging && "opacity-40")}>
@@ -305,6 +325,7 @@ function SortableTask({ task, status, today, onOpen }: { task: PersonalTask; sta
         status={status}
         today={today}
         onOpen={onOpen}
+        onStatus={onStatus}
         handle={
           <button
             ref={setActivatorNodeRef}
@@ -327,9 +348,18 @@ function TaskCard({
   status,
   today,
   onOpen,
+  onStatus,
   handle,
   overlay = false,
-}: { task: PersonalTask; status: TaskStatus; today: string; onOpen?: (id: string) => void; handle?: ReactNode; overlay?: boolean }) {
+}: {
+  task: PersonalTask;
+  status: TaskStatus;
+  today: string;
+  onOpen?: (id: string) => void;
+  onStatus?: (id: string, status: TaskStatus) => void;
+  handle?: ReactNode;
+  overlay?: boolean;
+}) {
   const overdue = !!t.due_date && status !== "done" && t.due_date < today;
   const items = readChecklist(t.checklist);
   const doneCount = items.filter((i) => i.done).length;
@@ -365,9 +395,29 @@ function TaskCard({
       {overlay ? (
         <div className="flex min-w-0 flex-1 flex-col gap-2 py-4 pr-4 pl-1">{body}</div>
       ) : (
-        <button type="button" onClick={() => onOpen?.(t.id)} className="flex min-w-0 flex-1 flex-col gap-2 rounded-r-lg py-4 pr-4 pl-1 text-left outline-offset-2">
-          {body}
-        </button>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <button type="button" onClick={() => onOpen?.(t.id)} className="flex min-w-0 flex-col gap-2 rounded-tr-lg pt-4 pr-4 pb-2.5 pl-1 text-left outline-offset-2">
+            {body}
+          </button>
+          {/* Status direto no card: no celular, trocar de coluna sem arrastar. Fora do botão (sem controle aninhado). */}
+          <div className="pr-4 pb-3 pl-1">
+            <Select
+              value={status}
+              onChange={(e) => onStatus?.(t.id, e.target.value as TaskStatus)}
+              aria-label={`Status de ${t.title}`}
+              className="h-8 rounded-md border border-input bg-surface-card px-2.5 text-xs text-foreground outline-none focus-visible:border-ring"
+            >
+              {BOARD_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  <span className="flex items-center gap-1.5">
+                    <span className={cn("size-2 shrink-0 rounded-full", TASK_STATUS_DOT[s])} aria-hidden />
+                    {TASK_STATUS_LABEL[s]}
+                  </span>
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
       )}
     </div>
   );
