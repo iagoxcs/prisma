@@ -13,6 +13,14 @@ Plugin nativo com as ferramentas do Prisma. Cada uma chama o `ai-gateway` (Supab
 - **Áudio (Etapa 6):** o plugin registra o provedor de transcrição `prisma_stt` (`stt.provider: prisma_stt` no `config.yaml`). Antes de enviar o áudio, confere que a conversa é DM e que o autor está vinculado (`whoami` no gateway); senão o áudio não sai da VPS. A mensagem de voz (ogg/opus) é convertida para mp3 com ffmpeg e transcrita pela API de transcrição da OpenAI (`gpt-4o-transcribe`, `language=pt`; DP5, plugin 0.9.0), com a chave em `PRISMA_STT_OPENAI_KEY` no `.env` do Docker. O modelo pode ser trocado por `PRISMA_STT_MODEL`. Até a 0.8.0 ia ao Gemini pelo router da Hostinger. A última transcrição de cada usuário fica 30 minutos em memória, e `prisma_registrar_transcricao` grava esse texto literal no contexto do projeto (tipo transcrição), também com código. Só mensagens de voz: arquivos de áudio anexados não são transcritos.
 - **Telemetria de uso (O5, plugin 0.8.0):** o plugin conta os tokens (DP3; desde a DP4 o bot usa a API do Claude, e o modelo aparece como `claude-sonnet-5-5`). Os hooks do Hermes `post_api_request` e `post_auxiliary_call` entregam o modelo e o uso (entrada, saída, leitura e escrita de cache) de cada chamada do bot; a transcrição soma o uso da própria resposta. Os números ficam num buffer em memória por dia (Brasília), fonte e modelo e vão ao gateway (`record_usage`) a cada 10 minutos e ao encerrar, só no processo `gateway run`. Nenhum conteúdo de mensagem entra. Se o gateway falhar, os números voltam ao buffer (até 500 combinações e 7 dias); a linha "prisma: telemetria de uso não enviada (código)" aparece no log. Chamadas de outros processos (`hermes chat` na VPS) não são contadas.
 
+- **Onda 11 (plugin 0.15.0, 01/12/2026):** correções do backlog do Agente Prisma.
+  - Anexos: `prisma_ler_arquivo`, `prisma_registrar_arquivo` e `prisma_anexar_arquivo` aceitam o caminho em `caminho` ou `path`. O Hermes avisa o anexo em inglês ("It is saved at:") e o modelo às vezes mandava `path`, que o schema recusava sem chamar a ferramenta. Sem nenhum dos dois, a ferramenta responde como achar o caminho.
+  - Ferramentas de ponte: a descrição de cada ferramenta e o `SOUL.md` dizem que `tool_search` e `tool_describe` nunca vão dentro de `tool_call` (o Hermes recusa).
+  - Áudio: `prisma_ver_transcricao` devolve ao assistente o texto da última mensagem de voz (30 minutos), e `prisma_registrar_transcricao` mostra o texto que vai gravar. Antes o assistente gravava sem ver o conteúdo.
+  - Responsável pelo nome: `prisma_buscar_pessoa` procura entre os internos ativos (gateway `search_users`), sem acento e por nome parcial. Com mais de um candidato ou nenhum, o assistente pergunta antes de gravar.
+  - Tarefa pessoal: `prisma_criar_tarefa_pessoal` propõe uma tarefa em Minhas Tarefas de quem pediu (gateway `create_personal_task`), com a mesma prévia e o mesmo ✅.
+  - Histórico do canal: `prisma_ler_canal` lê pela API REST do Discord as mensagens de pessoas do canal ou tópico em que o bot foi chamado, num período de até 7 dias (horário de Brasília), até 500 mensagens. Não lê outros canais nem a DM: nesses casos, o assistente pede para chamar @prisma no canal ou colar o texto. Usa a permissão de ver o histórico, que o bot já tem para a rotina diária.
+
 - O autor vem do contexto da sessão do Hermes (`HERMES_SESSION_USER_ID`), nunca de argumento do LLM (spike S1).
 - Fora do Discord, a ferramenta recusa sem chamar o gateway. Até a 0.9.0 as ferramentas recusavam também fora da DM ("dados de projeto só por DM", 11/11/2026); a DP6 (24/11/2026) liberou os canais.
 - O segredo `HERMES_GATEWAY_SECRET` fica no `.env` do Hermes na VPS e nos Secrets das Edge Functions; nunca no repositório.
@@ -39,6 +47,18 @@ Depois, reinicie o container (`docker compose restart` em `/docker/hermes-agent-
 No `config.yaml`, `discord.dm_role_auth_guild` aponta para o servidor do Prisma. Assim quem tem o papel **Prisma IA** consegue falar com o bot por DM; sem essa opção, DMs aceitam só os IDs de `DISCORD_ALLOWED_USERS`.
 
 Canais (DP6, 25/11/2026): no `data/.env` do Hermes, `DISCORD_REQUIRE_MENTION=true` continua e a linha `DISCORD_ALLOWED_CHANNELS` fica comentada. Assim o bot responde em qualquer canal do servidor quando chamado com @menção (até então, só no canal `1570163994159751409`). Para voltar a restringir, descomente a linha com os IDs dos canais (separados por vírgula) e reinicie o container. Backup da configuração anterior e do plugin 0.9.0 em `/docker/hermes-agent-iipr-backup-20261125/`.
+
+## `SOUL.md`
+
+Instrução de sistema do Hermes (`data/SOUL.md` na VPS): o texto padrão do Hermes mais um bloco curto do Prisma (onda 11): responder em português, chamar `tool_search` e `tool_describe` direto, passar o caminho do anexo em `caminho`, usar `prisma_ver_transcricao` para áudio, `prisma_buscar_pessoa` para responsável, `prisma_criar_tarefa_pessoal` para Minhas Tarefas, `prisma_ler_canal` só no canal da conversa, e nunca prometer o que nenhuma ferramenta faz. Fica no contexto de toda conversa, então precisa continuar curto (custo de tokens).
+
+```bash
+# na máquina local, a partir da raiz do repositório (backup do atual antes)
+ssh iago@187.127.8.245 'sudo cp /docker/hermes-agent-iipr/data/SOUL.md /root/SOUL.md.bak-$(date +%Y%m%d)'
+cat hermes/SOUL.md | ssh iago@187.127.8.245 'sudo tee /docker/hermes-agent-iipr/data/SOUL.md >/dev/null && sudo chown 10000:10000 /docker/hermes-agent-iipr/data/SOUL.md'
+```
+
+Vale depois de reiniciar o container (`docker compose restart` em `/docker/hermes-agent-iipr`).
 
 ## `skills/`
 
