@@ -63,6 +63,19 @@ class WeekHelpersTests(unittest.TestCase):
         with mock.patch.object(r, "llm_text", side_effect=r.RoutineError("llm_recusou")):
             self.assertFalse(r.week_message("Ana Souza", mon, sun, TASKS)[1])
 
+    def test_model_text_with_banned_phrase_falls_back(self):
+        mon, sun = r.next_week(FRIDAY)
+        for bad in ("Ana, vencem nesta semana: Ata do comitê e Relatório final.",
+                    "Olá, Ana! Próxima semana: Ata do comitê e Relatório final. Qualquer coisa, me avise.",
+                    "Olá, Ana! Próxima semana: Ata do comitê e Relatório final. Obrigado!"):
+            with mock.patch.object(r, "llm_text", return_value=bad):
+                text, from_llm = r.week_message("Ana Souza", mon, sun, TASKS)
+            self.assertFalse(from_llm, bad)
+            self.assertTrue(text.startswith("Olá, Ana! Suas tarefas com prazo na próxima semana"))
+        ok = "Olá, Ana! Na próxima semana (07/12 a 13/12): Ata do comitê e Relatório final."
+        with mock.patch.object(r, "llm_text", return_value=ok):
+            self.assertEqual(r.week_message("Ana Souza", mon, sun, TASKS), (ok, True))
+
     def test_no_tasks_skips_the_model(self):
         mon, sun = r.next_week(FRIDAY)
         with mock.patch.object(r, "llm_text") as llm:
