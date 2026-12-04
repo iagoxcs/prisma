@@ -18,6 +18,7 @@
 // tarefas no período (criadas, concluídas), as atrasadas e as abertas sem responsável ou sem prazo. Só leitura.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
+import { ARCHIVED_MSG, isArchivedError, isArchivedRow } from "./archive.ts";
 import { matchPeople } from "./people.ts";
 import { groupMovement, type MovementProject, type MovementRow, periodBounds } from "./movement.ts";
 import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
@@ -121,6 +122,7 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
       const { data, error } = await db
         .from("projects")
         .select("id, name, status, start_date, end_date, clients(name)")
+        .is("archived_at", null) // E6: arquivado fica fora da lista do assistente
         .order("name");
       if (error) throw error;
       return (data ?? []).map(({ clients, ...p }) => {
@@ -397,19 +399,23 @@ function validateOne(action: string, raw: Args): Params {
 }
 
 const notFound = () => new GatewayError(404, "not_found", "Projeto ou tarefa não encontrado, ou sem acesso.");
+// "forbidden" (e não um código novo): o plugin do Hermes já fecha a prévia com a mensagem para esse código.
+const archived = () => new GatewayError(403, "forbidden", ARCHIVED_MSG);
 
 // Rótulo "Projeto - Cliente" (P13) usado nas prévias.
 async function projectName(db: SupabaseClient, id: string): Promise<string> {
-  const { data, error } = await db.from("projects").select("name, clients(name)").eq("id", id).maybeSingle();
+  const { data, error } = await db.from("projects").select("name, archived_at, clients(name)").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) throw notFound();
+  if (isArchivedRow(data)) throw archived(); // E6: recusa já na prévia
   return projectLabel(data.name as string, embeddedName(data.clients));
 }
 
 async function taskRef(db: SupabaseClient, id: string): Promise<{ title: string; project_id: string; project: string }> {
-  const { data, error } = await db.from("tasks").select(`title, project_id, ${PROJECT_EMBED}`).eq("id", id).maybeSingle();
+  const { data, error } = await db.from("tasks").select("title, project_id, projects(name, archived_at, clients(name))").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) throw notFound();
+  if (isArchivedRow(data.projects)) throw archived(); // E6: recusa já na prévia
   return { title: data.title as string, project_id: data.project_id as string, project: labelFromEmbed(data.projects) ?? "?" };
 }
 
@@ -576,6 +582,7 @@ const codeHash = (pendingId: string, code: string) => sha256Hex(`${pendingId}:${
 
 // Erros do banco na execução: RLS ou dado inválido viram recusa (denied); o resto é erro interno.
 function writeError(error: { code?: string; message?: string }): GatewayError | null {
+  if (isArchivedError(error)) return archived(); // arquivado entre a prévia e o ✅
   if (error.code === "42501") return new GatewayError(403, "forbidden", "Você não tem permissão para esta alteração no Prisma.");
   if (error.code === "23514") return new GatewayError(400, "invalid_data", "Os dados não passaram nas regras do Prisma (ex.: prazo antes do início).");
   if (error.code === "23503") return new GatewayError(400, "invalid_data", "Algum item referenciado não existe mais.");
@@ -848,7 +855,8 @@ async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Pro
       .not("assignee_id", "is", null)
       .gte("due_date", range.from)
       .lte("due_date", range.to)
-      .not("projects.status", "in", "(concluido,cancelado)");
+      .not("projects.status", "in", "(concluido,cancelado)")
+      .is("projects.archived_at", null);
     if (tErr) throw tErr;
     return groupWeekTasks(people ?? [], discordOf, (rows ?? []) as WeekTaskRow[]);
   }
@@ -868,6 +876,7 @@ async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Pro
       .select("id, name, discord_channel_id, clients(name)")
       .not("discord_channel_id", "is", null)
       .not("status", "in", "(concluido,cancelado)")
+      .is("archived_at", null)
       .order("name");
     if (pErr) throw pErr;
     const projects: MovementProject[] = (projs ?? []).map((p) => ({
@@ -907,6 +916,7 @@ async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Pro
       .select("id, name, discord_channel_id, clients(name)")
       .not("discord_channel_id", "is", null)
       .not("status", "in", "(concluido,cancelado)")
+      .is("archived_at", null)
       .order("name");
     if (error) throw error;
     // P17: label "Projeto - Cliente" para o relatório e o resumo (a rotina não tem RLS, então o cliente sempre vem).
@@ -928,13 +938,14 @@ async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Pro
 
   const { data: project, error: projErr } = await db
     .from("projects")
-    .select("id, discord_channel_id")
+    .select("id, discord_channel_id, archived_at")
     .eq("id", projectId)
     .maybeSingle();
   if (projErr) throw projErr;
   if (!project || project.discord_channel_id !== channelId) {
     throw new GatewayError(400, "channel_mismatch", "O canal não está vinculado a este projeto.");
   }
+  if (isArchivedRow(project)) throw new GatewayError(409, "archived", "Projeto arquivado: o resumo do canal não é gravado.");
 
   // Um canal pode ter mais de um projeto (I1): cada projeto tem a sua entrada do dia. Canal remapeado:
   // o resumo antigo fica no projeto antigo e o novo projeto ganha a sua.
