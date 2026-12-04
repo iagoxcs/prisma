@@ -1,7 +1,7 @@
 ---
 name: docx-preservar-template
 description: "Revisar documento controlado em Word (POP, manual, formulário, plano, relatório) sem perder o template: propõe as alterações trecho a trecho e, aprovadas, aplica no próprio .docx enviado, com controle de revisão (rv01, rv02) e marcação de lacunas e conflitos. Use ao revisar documentos já formatados (document review, tracked changes, controlled document)."
-version: 1.1.0
+version: 1.2.0
 author: Ambiente Consultoria
 license: Proprietary
 platforms: [linux]
@@ -28,11 +28,14 @@ automática, estilos). Nunca regere o documento do zero por `prisma_gerar_arquiv
    exato, para ele achar no Word.
 3. Mostre no chat e espere a aprovação. Com muitas alterações, entregue a tabela em `.xlsx` por
    `prisma_gerar_arquivo` para ele revisar.
-4. Aprovado, chame `prisma_trabalhar_arquivo` com o `.docx` original em `arquivos` e, na `tarefa`, a tabela
-   aprovada, a revisão nova (ex.: `rv02`, com a linha nova no Controle de Revisões sem apagar a anterior), as
-   marcações abaixo e o nome do arquivo de saída com a revisão nova.
-5. Diga no resumo o que foi aplicado e o que ficou de fora. Se o consultor preferir aplicar à mão, a tabela
-   basta.
+4. Aprovado, chame `prisma_trabalhar_arquivo` com o `.docx` original em `arquivos`, a tabela aprovada inteira
+   em `conteudo` (até 300 mil caracteres) e, na `tarefa`, só as instruções: aplicar a tabela de `conteudo.md`, a
+   revisão nova (ex.: `rv02`, com a linha nova no Controle de Revisões sem apagar a anterior), as marcações
+   abaixo e o nome do arquivo de saída com a revisão nova.
+5. Diga no resumo o que foi aplicado, o que ficou de fora e o que do modelo não foi preservado. Se o consultor
+   preferir aplicar à mão, a tabela basta.
+6. Original em PDF, `.doc` ou imagem não tem template editável: avise antes que o arquivo sai novo, no
+   formato pedido, e só siga com o ok dele.
 
 ## Controle de revisão
 

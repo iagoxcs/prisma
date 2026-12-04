@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -48,7 +49,8 @@ class SchemaTests(unittest.TestCase):
 
     def test_plugin_yaml_lists_the_new_tools(self):
         yaml = Path(__file__).with_name("plugin.yaml").read_text(encoding="utf-8")
-        self.assertIn("version: 0.18.0", yaml)
+        version = re.search(r"^version: (\d+)\.(\d+)\.", yaml, re.M)
+        self.assertGreaterEqual((int(version[1]), int(version[2])), (0, 18))
         for name in ("prisma_listar_contexto", "prisma_ver_contexto"):
             self.assertIn(f"  - {name}\n", yaml)
 
