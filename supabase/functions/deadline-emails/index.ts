@@ -66,8 +66,10 @@ Deno.serve(async (req) => {
   if (!pending?.length) return json({ sent: 0 });
 
   const projectIds = [...new Set(pending.map((n) => n.project_id).filter(Boolean))] as string[];
-  const { data: projects } = await admin.from("projects").select("id, name").in("id", projectIds);
+  const { data: projects } = await admin.from("projects").select("id, name, archived_at").in("id", projectIds);
   const projectName = new Map((projects ?? []).map((p) => [p.id, p.name as string]));
+  // E6: aviso criado antes do arquivamento não vira e-mail (os novos já não são gerados).
+  const archived = new Set((projects ?? []).filter((p) => p.archived_at).map((p) => p.id as string));
 
   const { data: users, error: uErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
   if (uErr) return json({ error: uErr.message }, 500);
@@ -75,7 +77,7 @@ Deno.serve(async (req) => {
 
   const byUser = new Map<string, Pending[]>();
   for (const n of pending as Pending[]) {
-    if (!emailOf.get(n.user_id)) continue;
+    if (!emailOf.get(n.user_id) || (n.project_id && archived.has(n.project_id))) continue;
     byUser.set(n.user_id, [...(byUser.get(n.user_id) ?? []), n]);
   }
 
