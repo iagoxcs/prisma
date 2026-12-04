@@ -56,6 +56,7 @@ export function TaskPanel({
   categories,
   people,
   isExternal,
+  readOnly = false,
   onClose,
   onChanged,
 }: {
@@ -64,6 +65,8 @@ export function TaskPanel({
   categories: Category[];
   people: Person[];
   isExternal: boolean;
+  /** Projeto arquivado (E6): tudo desligado, exceto ler, baixar e pré-visualizar anexos. */
+  readOnly?: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -150,16 +153,20 @@ export function TaskPanel({
                 </nav>
               </div>
             </header>
-            <Details key={taskId} task={task} categories={categories} people={people} onChanged={onChanged} onClose={onClose} saverRef={saverRef} />
-            <div id="checklist" className="scroll-mt-28">
-              <Checklist taskId={taskId} />
-            </div>
+            {readOnly && <p className="text-sm text-muted-foreground">Projeto arquivado: a tarefa fica só para consulta.</p>}
+            {/* fieldset disabled desliga de uma vez campos, checklist e comentários do projeto arquivado. */}
+            <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-7 border-0 p-0">
+              <Details key={taskId} task={task} categories={categories} people={people} onChanged={onChanged} onClose={onClose} saverRef={saverRef} />
+              <div id="checklist" className="scroll-mt-28">
+                <Checklist taskId={taskId} />
+              </div>
+            </fieldset>
             <div id="anexos" className="scroll-mt-28">
-              <Attachments taskId={taskId} projectId={task.project_id} />
+              <Attachments taskId={taskId} projectId={task.project_id} readOnly={readOnly} />
             </div>
-            <div id="comentarios" className="scroll-mt-28">
+            <fieldset disabled={readOnly} id="comentarios" className="m-0 min-w-0 scroll-mt-28 border-0 p-0">
               <Comments taskId={taskId} isExternal={isExternal} />
-            </div>
+            </fieldset>
           </aside>
         </div>,
         document.body,
@@ -412,7 +419,7 @@ function Checklist({ taskId }: { taskId: string }) {
   );
 }
 
-function Attachments({ taskId, projectId }: { taskId: string; projectId: string }) {
+function Attachments({ taskId, projectId, readOnly }: { taskId: string; projectId: string; readOnly: boolean }) {
   const { profile } = useAuth();
   const canCategorize = useCanCategorize();
   const list = useQuery<Attachment[]>(
@@ -486,7 +493,7 @@ function Attachments({ taskId, projectId }: { taskId: string; projectId: string 
                   id={a.id}
                   fileName={a.file_name}
                   value={a.doc_category}
-                  editable={canCategorize(projectId, a.uploaded_by)}
+                  editable={!readOnly && canCategorize(projectId, a.uploaded_by)}
                   onSaved={() => {
                     setError(null);
                     list.reload();
@@ -496,7 +503,7 @@ function Attachments({ taskId, projectId }: { taskId: string; projectId: string 
                 />
               </span>
               <span className="num text-xs">{formatSize(a.size_bytes)}</span>
-              {profile && !profile.is_external && (
+              {profile && !profile.is_external && !readOnly && (
                 <Button variant="ghost" size="icon-sm" aria-label={`Remover anexo ${a.file_name}`} className="hover:text-destructive" onClick={() => remove(a)}>
                   <X strokeWidth={1.75} />
                 </Button>
@@ -505,21 +512,27 @@ function Attachments({ taskId, projectId }: { taskId: string; projectId: string 
           </li>
         ))}
       </ul>
-      <label className="surface-card flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium hover:bg-accent has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-ring">
-        <Paperclip className="size-4 text-brand-mid" strokeWidth={1.75} aria-hidden />
-        {busy ? "Enviando…" : "Adicionar anexo"}
-        <input
-          type="file"
-          disabled={busy}
-          className="sr-only"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) upload(f);
-            e.target.value = "";
-          }}
-        />
-      </label>
-      <p className="text-[0.8125rem] text-muted-foreground">Qualquer formato, até 20 MB. TXT, PDF, Word, Excel, HTML e BPMN têm pré-visualização; o arquivo em si é sempre baixado.</p>
+      {readOnly ? (
+        !(list.data ?? []).length && <p className="text-[0.8125rem] text-muted-foreground">Nenhum anexo.</p>
+      ) : (
+        <>
+          <label className="surface-card flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium hover:bg-accent has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-ring">
+            <Paperclip className="size-4 text-brand-mid" strokeWidth={1.75} aria-hidden />
+            {busy ? "Enviando…" : "Adicionar anexo"}
+            <input
+              type="file"
+              disabled={busy}
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) upload(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <p className="text-[0.8125rem] text-muted-foreground">Qualquer formato, até 20 MB. TXT, PDF, Word, Excel, HTML e BPMN têm pré-visualização; o arquivo em si é sempre baixado.</p>
+        </>
+      )}
       {(error || list.error) && <p role="alert" className={MSG_ERROR}>{error ?? list.error}</p>}
     </section>
   );

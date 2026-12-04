@@ -146,6 +146,7 @@ export interface Project {
   start_date: string | null;
   end_date: string | null;
   discord_channel_id?: string | null; // só carregado na página do projeto (editor)
+  archived_at?: string | null; // E6: arquivado = só leitura, fora das listas (carregado em Projetos e no projeto)
   clients?: { name: string } | null;
 }
 

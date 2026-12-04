@@ -111,6 +111,7 @@ export default function DashboardPage() {
           : inScope(getSupabase().from("projects").select("id", { count: "exact", head: true }), scope.ids, "id")
             .neq("status", "concluido")
             .neq("status", "cancelado")
+            .is("archived_at", null)
             .then(({ count, error }) => ({ data: error ? null : (count ?? 0), error })),
     [external, scope.key],
   );
@@ -120,8 +121,9 @@ export default function DashboardPage() {
       profile
         ? getSupabase()
             .from("tasks")
-            .select("id, project_id, title, due_date, projects(name, clients(name))", { count: "exact" })
+            .select("id, project_id, title, due_date, projects!inner(name, clients(name))", { count: "exact" })
             .eq("assignee_id", profile.id)
+            .is("projects.archived_at", null) // E6: tarefa de projeto arquivado sai do Meu painel
             .not("status", "in", "(done,cancelled)")
             .or(`due_date.is.null,due_date.lte.${limit}`)
             .order("due_date", { ascending: true, nullsFirst: false })
@@ -137,7 +139,7 @@ export default function DashboardPage() {
     () =>
       getSupabase()
         .from("personal_tasks")
-        .select("id, title, status, due_date, position, notes, checklist")
+        .select("id, title, status, due_date, position, notes, checklist, concluded_at")
         .order("position", { ascending: true })
         .then(({ data, error }) => ({ data, error })),
     [],

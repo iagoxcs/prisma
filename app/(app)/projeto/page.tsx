@@ -13,13 +13,13 @@ import { MembersPanel } from "@/components/project/members-panel";
 import { RoutinesPanel } from "@/components/project/routines-panel";
 import { TaskList } from "@/components/project/task-list";
 import { TaskPanel } from "@/components/project/task-panel";
-import { ArrowLeft, ChevronDown, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton, SkeletonList } from "@/components/ui/skeleton";
-import { shortDate } from "@/lib/format";
+import { brDateFromTs, shortDate } from "@/lib/format";
 import { getSupabase } from "@/lib/supabase/client";
 import { categoryColor, OVERDUE_BADGE, PROJECT_STATUS_COLOR, TASK_STATUS_COLOR } from "@/lib/theme/status";
 import { MSG_ERROR, SEGMENTED, SEGMENT_ITEM, SELECT_CLASS } from "@/lib/ui";
@@ -96,7 +96,7 @@ function ProjetoDetalhe() {
     () =>
       getSupabase()
         .from("projects")
-        .select("id, client_id, name, status, manager_id, start_date, end_date, discord_channel_id, clients(name)")
+        .select("id, client_id, name, status, manager_id, start_date, end_date, discord_channel_id, archived_at, clients(name)")
         .eq("id", id)
         .maybeSingle()
         .then((r) => ({ data: r.data as unknown as Project | null, error: r.error })),
@@ -163,7 +163,10 @@ function ProjetoDetalhe() {
   if (!p || !profile) return <p className="text-sm">Projeto não encontrado ou sem acesso.</p>;
 
   const isManager = profile.role === "admin" || p.manager_id === profile.id;
-  const canManageScopes = isManager || can("scope.manage");
+  // E6: arquivado é só leitura (o banco recusa a escrita); a tela só consulta até desarquivar.
+  const archived = !!p.archived_at;
+  const canEdit = isManager && !archived;
+  const canManageScopes = !archived && (isManager || can("scope.manage"));
   const overdue = !!p.end_date && p.end_date < todayISO() && p.status !== "concluido" && p.status !== "cancelado";
 
   return (
@@ -186,15 +189,27 @@ function ProjetoDetalhe() {
         {isManager && (
           <div className="flex flex-wrap gap-2">
             {profile.role === "admin" && <DeleteProjectButton project={p} onDeleted={() => router.replace("/projetos/")} />}
-            <Button type="button" variant="outline" aria-expanded={editing} aria-controls="project-editor" onClick={() => setEditing((v) => !v)}>
-              Editar projeto
-              <ChevronDown strokeWidth={1.75} aria-hidden className={cn("transition-transform duration-150 motion-reduce:transition-none", editing && "rotate-180")} />
-            </Button>
+            <ArchiveProjectButton project={p} onChanged={project.reload} />
+            {!archived && (
+              <Button type="button" variant="outline" aria-expanded={editing} aria-controls="project-editor" onClick={() => setEditing((v) => !v)}>
+                Editar projeto
+                <ChevronDown strokeWidth={1.75} aria-hidden className={cn("transition-transform duration-150 motion-reduce:transition-none", editing && "rotate-180")} />
+              </Button>
+            )}
           </div>
         )}
       </div>
+      {archived && (
+        <p role="status" className="glass-coluna flex items-center gap-2.5 px-4 py-3 text-sm">
+          <Archive className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden />
+          <span>
+            Projeto arquivado em <span className="num">{brDateFromTs(p.archived_at!)}</span>. Fica só para consulta
+            {isManager ? "; desarquive para voltar a editar." : "; quem gerencia o projeto pode desarquivá-lo."}
+          </span>
+        </p>
+      )}
       {/* Recolhido com hidden (sem desmontar): fechar e reabrir mantém o que está sendo editado. */}
-      {isManager && (
+      {canEdit && (
         <div id="project-editor" hidden={!editing}>
           <ProjectEditor key={p.id} project={p} onSaved={project.reload} />
         </div>
@@ -233,8 +248,9 @@ function ProjetoDetalhe() {
             tasks={tasks.data ?? []}
             categories={categories.data ?? []}
             people={people.data ?? []}
-            canCreate={!profile.is_external}
+            canCreate={!profile.is_external && !archived}
             canManageScopes={canManageScopes}
+            readOnly={archived}
             onOpen={setOpenId}
             onChanged={tasks.reload}
           />
@@ -245,8 +261,8 @@ function ProjetoDetalhe() {
             categories={categories.data ?? []}
             people={people.data ?? []}
             onOpen={setOpenId}
-            canSelect={!profile.is_external}
-            canBulkDelete={profile.role === "admin"}
+            canSelect={!profile.is_external && !archived}
+            canBulkDelete={profile.role === "admin" && !archived}
             onChanged={tasks.reload}
           />
         )}
@@ -256,12 +272,18 @@ function ProjetoDetalhe() {
             projectId={id}
             categories={categories.data ?? []}
             people={people.data ?? []}
-            canManage={isManager || can("task.create")}
+            canManage={!archived && (isManager || can("task.create"))}
           />
         )}
-        {tab === "documentos" && <DocumentIndex projectId={id} />}
-        {tab === "contexto" && <ContextPanel projectId={id} isManager={isManager} />}
-        {tab === "membros" && <MembersPanel projectId={id} managerId={p.manager_id} canManage={isManager} onChanged={people.reload} />}
+        {tab === "documentos" &&
+          (archived ? (
+            // A view project_documents não traz projeto arquivado (E6a); os anexos seguem em cada tarefa.
+            <p className="glass-coluna p-5 text-sm text-muted-foreground">Projeto arquivado: os documentos não entram no índice. Abra a tarefa para baixar ou pré-visualizar os anexos.</p>
+          ) : (
+            <DocumentIndex projectId={id} />
+          ))}
+        {tab === "contexto" && <ContextPanel projectId={id} isManager={isManager} readOnly={archived} />}
+        {tab === "membros" && <MembersPanel projectId={id} managerId={p.manager_id} canManage={canEdit} onChanged={people.reload} />}
         {tab === "escopos" && <CategoriesPanel projectId={id} categories={categories.data ?? []} canManage={canManageScopes} onChanged={categories.reload} />}
       </div>
 
@@ -272,6 +294,7 @@ function ProjetoDetalhe() {
           categories={categories.data ?? []}
           people={people.data ?? []}
           isExternal={profile.is_external}
+          readOnly={archived}
           onClose={() => {
             setOpenId(null);
             setDismissed(taskParam);
@@ -329,7 +352,7 @@ function DeleteProjectButton({ project, onDeleted }: { project: Project; onDelet
       <ConfirmDialog
         open={open}
         title="Excluir projeto?"
-        description={`Apaga "${project.name}" com todas as tarefas, anexos, comentários, escopos e contexto. Não dá para desfazer. Para encerrar sem apagar, mude o status para Concluído ou Cancelado.`}
+        description={`Apaga "${project.name}" com todas as tarefas, anexos, comentários, escopos e contexto. Não dá para desfazer. Para tirar das listas sem apagar, arquive o projeto.`}
         confirmLabel={busy ? "Excluindo…" : "Excluir projeto"}
         destructive
         busy={busy}
@@ -344,6 +367,57 @@ function DeleteProjectButton({ project, onDeleted }: { project: Project; onDelet
           <Input id="confirmar-exclusao" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
           {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
         </div>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+// E6: arquivar e desarquivar (admin e gerente do projeto, pela policy projects_update). Data e autor vêm do banco;
+// o arquivado sai das listas, avisos, rotinas e do assistente, e fica só leitura até desarquivar.
+function ArchiveProjectButton({ project, onChanged }: { project: Project; onChanged: () => void }) {
+  const archived = !!project.archived_at;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    const { error } = await getSupabase()
+      .from("projects")
+      .update({ archived_at: archived ? null : new Date().toISOString() })
+      .eq("id", project.id)
+      .select("id")
+      .single();
+    setBusy(false);
+    if (error) return setError(error.code === "PGRST116" ? "Sem permissão para alterar este projeto." : error.message);
+    setOpen(false);
+    onChanged();
+  }
+
+  return (
+    <>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+        {archived ? <ArchiveRestore strokeWidth={1.75} aria-hidden /> : <Archive strokeWidth={1.75} aria-hidden />}
+        {archived ? "Desarquivar" : "Arquivar"}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        title={archived ? "Desarquivar projeto?" : "Arquivar projeto?"}
+        description={
+          archived
+            ? `"${project.name}" volta para as listas, os avisos, as rotinas e o assistente, e pode ser editado de novo.`
+            : `"${project.name}" sai das listas, dos avisos de prazo, das rotinas e do assistente, e fica só para consulta até ser desarquivado. Nada é apagado.`
+        }
+        confirmLabel={busy ? (archived ? "Desarquivando…" : "Arquivando…") : archived ? "Desarquivar" : "Arquivar"}
+        busy={busy}
+        onConfirm={confirm}
+        onCancel={() => {
+          setOpen(false);
+          setError(null);
+        }}
+      >
+        {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
       </ConfirmDialog>
     </>
   );

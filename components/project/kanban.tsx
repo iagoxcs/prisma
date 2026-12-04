@@ -88,7 +88,7 @@ export function EmptyColumn({ status, dragging }: { status: TaskStatus; dragging
   );
 }
 
-export function ColumnTitle({ status, count, sortedDone = true }: { status: TaskStatus; count: number; sortedDone?: boolean }) {
+export function ColumnTitle({ status, count }: { status: TaskStatus; count: number }) {
   return (
     <div className="px-1 pb-1">
       <h3 className="flex items-center gap-2">
@@ -96,7 +96,7 @@ export function ColumnTitle({ status, count, sortedDone = true }: { status: Task
         {TASK_STATUS_LABEL[status]}
         <span className="num ml-auto text-sm font-normal text-muted-foreground">{count}</span>
       </h3>
-      {status === "done" && sortedDone && <p className="text-xs text-muted-foreground">Conclusão mais recente primeiro</p>}
+      {status === "done" && <p className="text-xs text-muted-foreground">Conclusão mais recente primeiro</p>}
     </div>
   );
 }
@@ -169,6 +169,7 @@ export function Kanban({
   people,
   canCreate,
   canManageScopes,
+  readOnly = false,
   onOpen,
   onChanged,
 }: {
@@ -178,6 +179,8 @@ export function Kanban({
   people: Person[];
   canCreate: boolean;
   canManageScopes: boolean;
+  /** Projeto arquivado (E6): sem arrastar; a criação vem desligada por canCreate. */
+  readOnly?: boolean;
   onOpen: (id: string) => void;
   onChanged: () => void;
 }) {
@@ -486,7 +489,7 @@ export function Kanban({
                 <ul className="flex flex-col gap-2.5">
                   {shown[status].map((id) => {
                     const t = byId.get(id);
-                    return t ? <SortableTask key={id} task={t} status={status} onOpen={onOpen} reducedMotion={reducedMotion} {...card} /> : null;
+                    return t ? <SortableTask key={id} task={t} status={status} onOpen={onOpen} reducedMotion={reducedMotion} readOnly={readOnly} {...card} /> : null;
                   })}
                 </ul>
               </SortableContext>
@@ -584,10 +587,12 @@ function SortableTask({
   status,
   onOpen,
   reducedMotion,
+  readOnly,
   ...ctx
-}: { task: Task; status: TaskStatus; onOpen: (id: string) => void; reducedMotion: boolean } & CardContext) {
+}: { task: Task; status: TaskStatus; onOpen: (id: string) => void; reducedMotion: boolean; readOnly: boolean } & CardContext) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
+    disabled: readOnly,
     transition: reducedMotion ? null : { duration: MOTION_MS, easing: "ease-out" },
   });
   return (
@@ -597,16 +602,20 @@ function SortableTask({
         status={status}
         onOpen={onOpen}
         handle={
-          <button
-            ref={setActivatorNodeRef}
-            type="button"
-            aria-label="Arrastar tarefa"
-            {...attributes}
-            {...listeners}
-            className="flex w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-l-lg text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing"
-          >
-            <GripVertical className="size-4" strokeWidth={1.75} aria-hidden />
-          </button>
+          readOnly ? (
+            <span className="w-3 shrink-0" aria-hidden />
+          ) : (
+            <button
+              ref={setActivatorNodeRef}
+              type="button"
+              aria-label="Arrastar tarefa"
+              {...attributes}
+              {...listeners}
+              className="flex w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-l-lg text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing"
+            >
+              <GripVertical className="size-4" strokeWidth={1.75} aria-hidden />
+            </button>
+          )
         }
         {...ctx}
       />

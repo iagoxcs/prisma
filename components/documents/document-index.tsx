@@ -113,7 +113,7 @@ export function DocumentIndex({ projectId }: { projectId?: string }) {
         ? Promise.resolve({ data: [], error: null })
         : !scope.ready
           ? waitScope()
-          : inScope(getSupabase().from("projects").select("id, name"), scope.ids, "id").order("name"),
+          : inScope(getSupabase().from("projects").select("id, name"), scope.ids, "id").is("archived_at", null).order("name"),
     [projectId, scope.key],
   );
   const categories = useQuery<Option[]>(

@@ -19,7 +19,8 @@ import {
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CalendarDays, GripVertical, ListChecks, Plus, X } from "lucide-react";
-import { BodyPortal, boardCollision, ColumnTitle, columnClass, EmptyColumn, placeInColumn } from "@/components/project/kanban";
+import { BodyPortal, boardCollision, ColumnTitle, columnClass, EmptyColumn, noShift, placeInColumn } from "@/components/project/kanban";
+import { columnOrder } from "@/lib/board";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -42,6 +43,7 @@ export type PersonalTask = {
   position: number;
   notes: string | null;
   checklist: Json;
+  concluded_at?: string | null; // preenchido pelo banco ao concluir; ordena a coluna Concluído (P35)
 };
 type ChecklistItem = { id: string; text: string; done: boolean };
 
@@ -83,7 +85,7 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
   const byId = useMemo(() => new Map(items.map((t) => [t.id, t])), [items]);
   const baseOrder: Order = useMemo(() => {
     const o: Order = { todo: [], doing: [], done: [], cancelled: [] };
-    for (const t of [...items].sort(byPosition)) if (t.status !== "cancelled") o[t.status].push(t.id);
+    for (const c of COLUMNS) o[c] = columnOrder(items.filter((t) => t.status === c), c);
     return o;
   }, [items]);
   const shown = order ?? baseOrder;
@@ -118,7 +120,8 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
     if (!o || !from || !to || from === to || !over) return;
     const id = String(active.id);
     const target = o[to].filter((x) => x !== id);
-    const at = isColumn(over.id) ? target.length : Math.max(0, target.indexOf(String(over.id)));
+    // Em Concluído entra no topo: é a conclusão mais recente.
+    const at = to === "done" ? 0 : isColumn(over.id) ? target.length : Math.max(0, target.indexOf(String(over.id)));
     target.splice(at, 0, id);
     writeOrder({ ...o, [from]: o[from].filter((x) => x !== id), [to]: target });
   }
@@ -133,7 +136,7 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
     const col = containerOf(over?.id);
     let o = orderRef.current;
     if (!o || !col || !over) return cancelDrag();
-    if (!isColumn(over.id) && over.id !== active.id) {
+    if (col !== "done" && !isColumn(over.id) && over.id !== active.id) {
       const from = o[col].indexOf(id);
       const to = o[col].indexOf(String(over.id));
       if (from >= 0 && to >= 0) o = { ...o, [col]: arrayMove(o[col], from, to) };
@@ -148,9 +151,15 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
     if (!moved || (moved.status === status && baseOrder[status].join() === ids.join())) return writeOrder(null);
 
     const full = items.filter((t) => t.status === status && t.id !== id).sort(byPosition);
-    const { position, renumber } = placeInColumn(full, ids, id);
+    // Concluído não usa a ordem manual: o card vai para o fim por position, e a tela ordena pela conclusão.
+    const { position, renumber } = status === "done" ? { position: Math.max(0, ...full.map((t) => t.position)) + 1, renumber: undefined } : placeInColumn(full, ids, id);
     const nextPos = new Map(renumber ? renumber.map((x, i) => [x, i + 1]) : [[id, position]]);
-    setItems(items.map((t) => (t.id === id ? { ...t, status, position: nextPos.get(id)! } : nextPos.has(t.id) ? { ...t, position: nextPos.get(t.id)! } : t)));
+    const concluded_at = status !== "done" ? null : moved.status === "done" ? moved.concluded_at : new Date().toISOString();
+    setItems(
+      items.map((t) =>
+        t.id === id ? { ...t, status, concluded_at, position: nextPos.get(id)! } : nextPos.has(t.id) ? { ...t, position: nextPos.get(t.id)! } : t,
+      ),
+    );
     writeOrder(null);
 
     const supabase = getSupabase();
@@ -200,8 +209,8 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
         <div className="grid gap-4 lg:grid-cols-3">
           {COLUMNS.map((status) => (
             <Column key={status} status={status} target={!!activeId && shown[status].includes(activeId)}>
-              <ColumnTitle status={status} count={shown[status].length} sortedDone={false} />
-              <SortableContext id={status} items={shown[status]} strategy={verticalListSortingStrategy}>
+              <ColumnTitle status={status} count={shown[status].length} />
+              <SortableContext id={status} items={shown[status]} strategy={status === "done" ? noShift : verticalListSortingStrategy}>
                 <ul className="flex flex-col gap-2.5">
                   {shown[status].map((id) => {
                     const t = byId.get(id);
