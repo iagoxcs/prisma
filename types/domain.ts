@@ -1,3 +1,5 @@
+import type { RoutineFrequency } from "@/lib/routines";
+
 // Tipos de domínio escritos à mão enquanto types/database.ts (gerado) não existe.
 // Depois do `supabase link`: npm run db:types  → substitua estes pelos tipos gerados.
 
@@ -76,6 +78,26 @@ export interface Task {
   start_date: string | null;
   due_date: string | null;
   position: number;
+  routine_id?: string | null; // P29: tarefa gerada por uma rotina do projeto
+}
+
+/** Rotina do projeto (P29): gera a tarefa de cada período `lead_days` antes do prazo. */
+export interface TaskRoutine {
+  id: string;
+  project_id: string;
+  title: string;
+  description: string | null;
+  category_id: string | null;
+  assignee_id: string | null;
+  client_owner: string | null;
+  checklist: string[];
+  frequency: RoutineFrequency;
+  anchor_date: string;
+  last_day_of_month: boolean;
+  lead_days: number;
+  end_date: string | null;
+  active: boolean;
+  generated_until: string | null;
 }
 
 export interface ChecklistItem {

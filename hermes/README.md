@@ -21,6 +21,8 @@ Plugin nativo com as ferramentas do Prisma. Cada uma chama o `ai-gateway` (Supab
   - Tarefa pessoal: `prisma_criar_tarefa_pessoal` propõe uma tarefa em Minhas Tarefas de quem pediu (gateway `create_personal_task`), com a mesma prévia e o mesmo ✅.
   - Histórico do canal: `prisma_ler_canal` lê pela API REST do Discord as mensagens de pessoas do canal ou tópico em que o bot foi chamado, num período de até 7 dias (horário de Brasília), até 500 mensagens. Não lê outros canais nem a DM: nesses casos, o assistente pede para chamar @prisma no canal ou colar o texto. Usa a permissão de ver o histórico, que o bot já tem para a rotina diária. Desde a 0.15.1: chamado com @ num canal, o Hermes abre um tópico e a conversa segue nele; se o tópico foi criado pelo próprio bot (`owner_id` igual ao id do bot, conferido na API), a ferramenta lê o canal de origem do tópico, e num tópico aberto por uma pessoa lê o próprio tópico.
 
+- **Arquivos como no Claude (P34, plugin 0.16.0, 01/12/2026):** `prisma_trabalhar_arquivo` delega à API do Claude, com a ferramenta de execução de código e as Agent Skills `docx`, `xlsx`, `pptx` e `pdf` da Anthropic (mais as skills próprias de `PRISMA_OFFICE_SKILLS`, ver `office-skills/` abaixo), o que `prisma_gerar_arquivo` não faz: criar `.pptx`, editar um arquivo enviado preservando o modelo, planilha com fórmula ou gráfico, conversões e leitura de formatos antigos. Código em `office.py`. Os anexos (até 10, do cache de documentos) sobem pela Files API e entram no contêiner como `container_upload`; o Claude (`claude-opus-5-5`, esforço `medium`, ou `PRISMA_OFFICE_MODEL`) trabalha num contêiner da Anthropic sem internet; os arquivos que ele deixa em `$OUTPUT_DIR` voltam como `file_id`, são baixados e enviados na conversa (até 10 MB cada, limite do Discord). `pause_turn` é retomado no mesmo contêiner (até 12 rodadas e 9 minutos). Ao terminar, a ferramenta apaga da Files API o que subiu e o que desceu. Código gerado pelo modelo nunca roda na VPS. Mesmas travas dos outros arquivos (Discord, autor vinculado e interno) e limite de 20 trabalhos por pessoa por dia (`PRISMA_OFFICE_DAILY_LIMIT`). Os tokens entram na telemetria como `bot`. Teste em 01/12/2026: um `.pptx` de 2 slides levou 53 s e cerca de 310 mil tokens de entrada, 73% lidos do cache (`cache_control` automático), por volta de US$ 0,55. Usa a `ANTHROPIC_API_KEY` que o Hermes já tem.
+
 - O autor vem do contexto da sessão do Hermes (`HERMES_SESSION_USER_ID`), nunca de argumento do LLM (spike S1).
 - Fora do Discord, a ferramenta recusa sem chamar o gateway. Até a 0.9.0 as ferramentas recusavam também fora da DM ("dados de projeto só por DM", 11/11/2026); a DP6 (24/11/2026) liberou os canais.
 - O segredo `HERMES_GATEWAY_SECRET` fica no `.env` do Hermes na VPS e nos Secrets das Edge Functions; nunca no repositório.
@@ -72,8 +74,18 @@ Skills do Hermes: instruções em Markdown (`SKILL.md` com frontmatter `name`, `
 - `prisma/cronograma-para-tarefas`: cronograma de mapeamento por área (cinco etapas) proposto como tarefas no Prisma numa prévia só. Substitui o CSV de importação.
 - `prisma/conselho`: cinco conselheiros analisam uma decisão, fazem revisão cruzada e dão o veredito; relatório completo em PDF opcional.
 - `prisma/prompt-pctf`: revisa ou monta um prompt no método Persona, Contexto, Tarefa e Formato.
+- `prisma/maria-clara-modo-de-trabalho`: como trabalhar com Maria Clara (revisar no chat antes de gerar arquivo, recomendação direta, lacunas explícitas, a classificação de achados é dela). Só vale quando ela é a autora da mensagem.
+- `prisma/classificacao-achados-auditoria`: classifica e redige achados (NC, OM, OBS) em FECA, com evidência e revisão item a item.
+- `prisma/avaliacao-clausula-iso`: avaliação cláusula a cláusula (evidência, classificação, ação requerida), quadro em Excel e percentual de conformidade com a base de contagem.
+- `prisma/relatorio-auditoria-interna`: relatório consolidado de auditoria interna em 9 seções, em Word no papel timbrado.
+- `prisma/plano-auditoria-interna`: plano de auditoria e, em outro arquivo, o material de conduta do auditor (roteiro de entrevistas).
+- `prisma/ata-analise-critica-tratamento-nc`: ata de análise crítica (9.3) pré-pronta, tratamento de NC com 5 Porquês, GUT e plano de ação em Excel.
+- `prisma/abertura-encerramento-auditoria`: apresentação `.pptx` das reuniões de abertura e encerramento (roteiro aprovado no chat, arquivo por `prisma_trabalhar_arquivo`).
+- `prisma/docx-preservar-template`: revisão de documento controlado devolvida como tabela de alterações (texto atual → proposto), com controle de revisão, sem regerar o arquivo.
 
 Essas skills foram adaptadas, em 26/11/2026, das versões do Claude Code (one-page-report, png-op, opr-zuppani, indicadores-consultoria, indicadores-recortes, requisitos-sefic, prisma-csv, conselho e prompt-pctf). No bot, a entrega é só por `prisma_gerar_arquivo`, sem scripts, templates, PNG nem HTML com visual próprio. dashboard-vidro, infografico-executivo, metodologia-fourbox e manual-lideranca-geolab ficaram só no Claude Code: dependem de visual próprio, de navegador ou de dados pessoais de avaliação.
+
+As oito skills de auditoria e SGI acima vieram, em 01/12/2026, do pacote de skills que Maria Clara usa no Claude (P32). Mudanças na adaptação: sem modelos em `references/` (o padrão de cada cliente fica na Base de Conhecimento, por `prisma_buscar_conhecimento`), e "decisão da Maria Clara" passou a "decisão do auditor líder". Na versão 1.1.0 (P34b, 01/12/2026), com `prisma_trabalhar_arquivo`, a apresentação voltou a sair em `.pptx`, a revisão de `.docx` é aplicada no próprio arquivo enviado (depois da tabela de alterações aprovada) e relatório, plano e quadro de cláusulas podem sair no modelo do cliente ou com gráfico. `geracao-arquivos-office` e `ambiente-identidade-visual` não são skills do Hermes: rodam dentro do contêiner de execução de código, em `office-skills/`.
 
 **Chamar uma skill com anexo (plugin 0.13.0):** o menu de barra `/skill` do Discord não deixa anexar arquivo. Por isso, basta citar a skill na mensagem comum, com o anexo: `@Agente Prisma, utilize a /bpmn-generator e crie os fluxogramas de Contas a Pagar e Contas a Receber a partir da transcrição anexada`. O hook `pre_gateway_dispatch` do plugin procura `/<nome-da-skill>` só no texto digitado (nunca no conteúdo do anexo nem no histórico do canal) e põe o comando na frente; o Hermes então carrega a skill pelo caminho nativo, respeitando as skills desligadas no Discord, e o anexo segue junto. Vale em qualquer ponto da frase, até 5 skills por mensagem, e `_` vale como `-`. Caminhos e links (`docs/conselho`, `https://x/conselho`) e nomes que não são skill ficam como estão. Sem o hook, o Hermes só reconhece `/skill` no começo do texto, e nem isso quando há um .txt pequeno anexado, porque o adaptador do Discord põe o conteúdo do arquivo antes do que a pessoa digitou. O log mostra `prisma: skill citada na mensagem: <nome>`.
 
@@ -103,6 +115,27 @@ Configuração do `config.yaml`, feita uma vez em 20/11/2026:
 - `model` (DP4, 23/11/2026): `provider: anthropic` e `default: claude-sonnet-5-5`, sem `base_url` (o provedor nativo do Hermes usa `api.anthropic.com`). A chave fica em `ANTHROPIC_API_KEY` no `.env` do Docker (`hermes-set-secret ANTHROPIC_API_KEY compose`), ao lado do `PRISMA_STT_OPENAI_KEY` (transcrição de voz, DP5). O `NEXOS_API_KEY` não é mais usado.
 - `skills.write_approval: true`: se o agente tentar criar ou editar uma skill (`skill_manage`), a mudança só fica em `data/pending/skills/` e nada muda até o dono aprovar. Skills do Prisma se alteram só por este repositório.
 
+## `office-skills/`
+
+Skills próprias da Ambiente para o contêiner de execução de código da API do Claude (P34b, 01/12/2026). Não são skills do Hermes: sobem pela Skills API para a conta da Anthropic e entram em cada chamada de `prisma_trabalhar_arquivo`, ao lado das skills `docx`, `xlsx`, `pptx` e `pdf` da Anthropic (até 20 por pedido). Frontmatter só com `name` (igual à pasta, minúsculas e hífens) e `description`.
+
+- `ambiente-identidade-visual`: paleta, fontes, logos e variações por cliente (Zetti, Flamboyant, SEFIC/CODESE); em `templates/`, o timbrado FOR-AMBT-06 (binário no `.gitattributes`). Faltam o deck institucional `.pptx` e os modelos por cliente: quando chegarem, entram em `templates/` e a skill passa a citá-los.
+- `docx-preservar-template`: editar `.docx` controlado no próprio arquivo, com controle de revisão e marcações.
+- `geracao-arquivos-office`: lições da Ambiente com python-pptx, openpyxl, python-docx e leitura de PDF, sem `pip install` (o contêiner não tem internet).
+
+### Publicar
+
+`publicar.py` cria cada skill na primeira vez e, depois, sobe uma versão nova da skill com o mesmo nome; no fim imprime a linha `PRISMA_OFFICE_SKILLS=...`. Roda dentro do contêiner do Hermes, que tem o SDK e a `ANTHROPIC_API_KEY`:
+
+```bash
+# na máquina local, a partir da raiz do repositório
+python hermes/office-skills/publicar.py --dry-run   # confere nomes e tamanhos, sem a API
+tar cf - -C hermes office-skills | ssh iago@187.127.8.245 'mkdir -p /tmp/os && tar xf - -C /tmp/os && sudo rm -rf /docker/hermes-agent-iipr/data/office-skills && sudo cp -r /tmp/os/office-skills /docker/hermes-agent-iipr/data/office-skills && sudo chown -R 10000:10000 /docker/hermes-agent-iipr/data/office-skills && rm -rf /tmp/os'
+ssh iago@187.127.8.245 'sudo docker exec hermes-agent-iipr-hermes-agent-1 /opt/hermes/.venv/bin/python /opt/data/office-skills/publicar.py /opt/data/office-skills'
+```
+
+Na primeira vez, copie a linha impressa para o `data/.env` do Hermes (backup antes) e reinicie o container. Como o plugin pede sempre a versão `latest`, uma versão nova de uma skill existente não exige mexer no `.env` nem reiniciar.
+
 ## `routine/`
 
 Rotina diária da Etapa 4: para cada canal preenchido como **Canal do Discord** em projetos ativos, lê as mensagens do dia anterior, pede ao Claude Haiku 5.5 (API do Claude, `claude-haiku-5-5`, chamada direto em `api.anthropic.com` só com a biblioteca padrão do Python) um resumo em JSON (resumo, decisões e pendências) e grava no **Contexto** de cada projeto do canal com o tipo "Discord".
@@ -121,7 +154,7 @@ O timer roda às **00:30 (America/Sao_Paulo)** e resume o dia anterior inteiro. 
 
 ```bash
 # na máquina local, a partir da raiz do repositório
-tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer prisma-semana.service prisma-semana.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-*.service /tmp/pr/prisma-*.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
+tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer prisma-semana.service prisma-semana.timer prisma-movimento-dia.service prisma-movimento-dia.timer prisma-movimento-semana.service prisma-movimento-semana.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-*.service /tmp/pr/prisma-*.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
 ```
 
 As variáveis ficam em `/etc/prisma-routine.env` (root, 600): `ROUTINE_SECRET`, `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `OPS_CHANNEL_ID` (#prisma-operacao), `DISCORD_GUILD_ID` e `ROUTINE_IGNORE_CHANNELS` (IDs que não geram alerta de canal sem projeto, como #prisma-ia). Ao rotacionar o token do bot ou a chave da Anthropic, atualize também este arquivo. O `ROUTINE_SECRET` precisa ser o mesmo nos Secrets das Edge Functions.
@@ -172,3 +205,24 @@ sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p Cap
   /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job melhorias --date 2026-11-30 --dry-run
 journalctl -u prisma-melhorias.service -n 50
 ```
+
+### Movimento do projeto no canal (P31)
+
+Com `--job movimento`, o mesmo script posta no canal do Discord de cada projeto ativo com canal o movimento das tarefas, numa mensagem montada no código, sem LLM. Os números vêm do `ai-gateway` (`routine_project_movement`, só leitura).
+
+- **Diária** (`prisma-movimento-dia.timer`, **terça a sexta às 08:00**, `--period dia`): o dia anterior. Só posta no projeto que teve tarefa criada ou concluída nesse dia.
+- **Semanal** (`prisma-movimento-semana.timer`, **segunda às 08:00**, `--period semana`): segunda a domingo da semana anterior. Posta no projeto com qualquer item. Segunda não tem diária.
+- Conteúdo: concluídas e criadas no período, atrasadas (abertas com prazo antes de hoje) e a linha "Abertas sem responsável: N · sem prazo: M". Canceladas ficam fora. Responsável é o primeiro nome do perfil ou o responsável do cliente. Cada lista mostra até 10 itens e "e mais N"; com títulos longos, as listas encolhem até a mensagem caber em 1.900 caracteres. Termina com o link do projeto no Prisma.
+- Canal com vários projetos (I1) recebe uma mensagem por projeto. Canais em `ROUTINE_IGNORE_CHANNELS` ficam fora. A mensagem não marca ninguém (`allowed_mentions` vazio).
+- Relatório em `#prisma-operacao`: projetos postados, sem movimento, ignorados e falhas.
+
+```bash
+sudo systemctl enable --now prisma-movimento-dia.timer prisma-movimento-semana.timer
+# simulação (imprime as mensagens, não posta) e teste real só para um projeto:
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job movimento --period semana --dry-run
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
+  /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job movimento --period dia --only-project <UUID>
+journalctl -u prisma-movimento-dia.service -n 50
+```
+

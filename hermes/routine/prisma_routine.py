@@ -11,12 +11,15 @@ Regras (H9, N5):
 - Idempotente: reexecutar o mesmo dia atualiza a entrada de cada projeto (source_ref = canal:data, único por projeto).
 - O log (journald) registra só contagens e códigos, nunca o conteúdo das mensagens.
 
-Uso: prisma_routine.py [--job contexto|semana] [--date AAAA-MM-DD] [--dry-run] [--only-user ID]
+Uso: prisma_routine.py [--job contexto|semana|melhorias|movimento] [--date AAAA-MM-DD] [--dry-run]
+     [--only-user ID] [--period dia|semana] [--only-project UUID]
 Sem --date, resume o dia anterior (o timer roda logo depois da meia-noite, com o dia completo).
 --job semana (P19, timer de sexta às 10:00): envia por DM a cada pessoa as tarefas de projeto com prazo na
 semana seguinte (routine_week_tasks), com texto redigido pelo LLM.
 --job melhorias (P20, timer diário às 01:00): lê o state.db do Hermes (só leitura), separa erros, recusas e
 reclamações do dia anterior e manda por DM a Iago (IMPROVEMENTS_DM_USER_ID) as melhorias propostas pelo LLM.
+--job movimento --period dia|semana (P31, timers das 08:00): posta no canal de cada projeto as tarefas criadas,
+concluídas e atrasadas e as abertas sem responsável ou prazo (routine_project_movement), sem LLM.
 Variáveis: ROUTINE_SECRET, DISCORD_BOT_TOKEN, ANTHROPIC_API_KEY, OPS_CHANNEL_ID, DISCORD_GUILD_ID e,
 opcionais, PRISMA_GATEWAY_URL, LLM_BASE_URL, LLM_MODEL, ROUTINE_IGNORE_CHANNELS (IDs separados por vírgula).
 """
@@ -529,6 +532,129 @@ def run_week(ref: date, dry_run: bool, only_user: str | None = None) -> int:
     return 1 if failures else 0
 
 
+# --- Movimento do projeto no canal (P31) -------------------------------------------------------------------
+# Terça a sexta às 08:00 (timer prisma-movimento-dia): o dia anterior, só nos projetos com tarefa criada ou
+# concluída. Segunda às 08:00 (prisma-movimento-semana): a semana anterior (segunda a domingo), nos projetos com
+# qualquer item. Mensagem montada aqui, sem LLM; os números vêm do gateway (routine_project_movement).
+
+PRISMA_URL = "https://prisma.ambienteconsulta.com.br"
+MOVE_MAX_LINES = 10
+MAX_POST_CHARS = 1900
+PERIODS = ("dia", "semana")
+
+
+def movement_period(kind: str, ref: date) -> tuple[date, date]:
+    """dia: o dia anterior à referência; semana: segunda a domingo da semana anterior à referência."""
+    if kind == "dia":
+        d = ref - timedelta(days=1)
+        return d, d
+    monday = ref - timedelta(days=ref.weekday()) - timedelta(days=7)
+    return monday, monday + timedelta(days=6)
+
+
+def short_date(iso: str | None) -> str:
+    return date.fromisoformat(iso).strftime("%d/%m") if iso else ""
+
+
+def movement_has_content(p: dict, kind: str) -> bool:
+    moved = p["created"]["total"] or p["concluded"]["total"]
+    if kind == "dia":
+        return bool(moved)
+    return bool(moved or p["overdue"]["total"] or p["open_without_assignee"] or p["open_without_due"])
+
+
+def _who(i: dict) -> str:
+    return i.get("assignee") or "sem responsável"
+
+
+def _fmt_concluded(i: dict) -> str:
+    return f"{i['title']} · {_who(i)}"
+
+
+def _fmt_created(i: dict) -> str:
+    due = f" · prazo {short_date(i['due_date'])}" if i.get("due_date") else ""
+    return f"{i['title']} · {_who(i)}{due}"
+
+
+def _fmt_overdue(i: dict) -> str:
+    return f"{i['title']} · prazo {short_date(i['due_date'])} · {_who(i)}"
+
+
+def movement_section(title: str, lst: dict, fmt, max_lines: int) -> list[str]:
+    total = lst["total"]
+    if not total:
+        return []
+    shown = lst["items"][:max_lines]
+    lines = [f"**{title} ({total})**"] + [f"- {fmt(i)}" for i in shown]
+    if total > len(shown):
+        lines.append(f"- e mais {total - len(shown)}")
+    return lines
+
+
+def movement_message(p: dict, kind: str, frm: date, to: date) -> str:
+    if kind == "dia":
+        head = f"**Movimento do projeto** · {p['label']} · {frm.strftime('%d/%m/%Y')}"
+    else:
+        head = f"**Movimento da semana** · {p['label']} · {frm.strftime('%d/%m')} a {to.strftime('%d/%m')}"
+    tail = []
+    if p["open_without_assignee"] or p["open_without_due"]:
+        tail.append(f"Abertas sem responsável: {p['open_without_assignee']} · sem prazo: {p['open_without_due']}")
+    tail.append(f"<{PRISMA_URL}/projeto/?id={p['project_id']}>")
+    text = ""
+    for max_lines in range(MOVE_MAX_LINES, -1, -1):  # encolhe as listas até caber numa mensagem
+        body = [head]
+        body += movement_section("Concluídas", p["concluded"], _fmt_concluded, max_lines)
+        body += movement_section("Criadas", p["created"], _fmt_created, max_lines)
+        body += movement_section("Atrasadas", p["overdue"], _fmt_overdue, max_lines)
+        text = "\n".join(body + tail)
+        if len(text) <= MAX_POST_CHARS:
+            return text
+    return text[:MAX_POST_CHARS]
+
+
+def run_movement(kind: str, ref: date, dry_run: bool, only_project: str | None = None) -> int:
+    started = time.monotonic()
+    frm, to = movement_period(kind, ref)
+    period = frm.strftime("%d/%m/%Y") if kind == "dia" else f"{frm.strftime('%d/%m')} a {to.strftime('%d/%m')}"
+    title = "Movimento do dia" if kind == "dia" else "Movimento da semana"
+    report = [f"**{title}** · {period}" + (" · simulação" if dry_run else "")]
+    data = gateway("routine_project_movement", {"from": frm.isoformat(), "to": to.isoformat()})["data"]
+    ignore = {c.strip() for c in os.environ.get("ROUTINE_IGNORE_CHANNELS", "").split(",") if c.strip()}
+    posted = skipped = ignored = failures = 0
+
+    for p in data:
+        if only_project and p["project_id"] != only_project:
+            continue
+        if p["discord_channel_id"] in ignore:
+            ignored += 1
+            continue
+        if not movement_has_content(p, kind):
+            skipped += 1
+            continue
+        text = movement_message(p, kind, frm, to)
+        if dry_run:
+            print(f"--- {p['label']} (canal {p['discord_channel_id']})\n{text}\n")
+        else:
+            try:
+                discord("POST", f"/channels/{p['discord_channel_id']}/messages",
+                        {"content": text, "allowed_mentions": {"parse": []}})
+            except RoutineError as e:
+                failures += 1
+                report.append(f"- {p['label']}: falha ao postar ({e.code})")
+                print(f"movimento: post falhou ({e.code})", file=sys.stderr)
+                continue
+        posted += 1
+
+    verb = "simulados" if dry_run else "postados"
+    report.append(f"Projetos {verb}: {posted}; sem movimento: {skipped}" + (f"; canais ignorados: {ignored}" if ignored else "") + ".")
+    if only_project:
+        report.append("Execução restrita a um projeto (--only-project).")
+    report.append(f"{'Concluída' if not failures else f'Concluída com {failures} falha(s)'} em {time.monotonic() - started:.0f} s.")
+    print(f"movimento {kind} {period}: {posted} postado(s), {skipped} sem movimento, {failures} falha(s)")
+    notify(report)
+    return 1 if failures else 0
+
+
 # --- Bot de melhorias (P20) --------------------------------------------------------------------------------
 # Todo dia às 01:00 (timer prisma-melhorias, root só com CAP_DAC_READ_SEARCH e sistema de arquivos só leitura): lê no state.db
 # do Hermes, em modo só leitura, as conversas do Discord do dia anterior e separa três sinais: (a) erro técnico
@@ -734,17 +860,27 @@ def run_improvements(day: date, dry_run: bool) -> int:
     return 0
 
 
-JOBS = ("contexto", "semana", "melhorias")
+JOBS = ("contexto", "semana", "melhorias", "movimento")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Rotinas do Prisma: resumo diário dos canais (contexto) e lista da próxima semana por DM (semana).")
+    parser = argparse.ArgumentParser(description="Rotinas do Prisma: resumo diário dos canais (contexto), lista da próxima semana por DM (semana), melhorias e movimento do projeto no canal (movimento).")
     parser.add_argument("--job", choices=JOBS, default="contexto",
-                        help="contexto (padrão, timer diário), semana (timer de sexta) ou melhorias (timer diário das 01:00)")
-    parser.add_argument("--date", help="AAAA-MM-DD. contexto e melhorias: dia a analisar (padrão: ontem); semana: data de referência (padrão: hoje), a lista é da semana seguinte")
-    parser.add_argument("--dry-run", action="store_true", help="contexto: gera os resumos sem gravar; semana e melhorias: imprime as DMs sem enviar")
+                        help="contexto (padrão, timer diário), semana (timer de sexta), melhorias (timer diário das 01:00) ou movimento (timers das 08:00)")
+    parser.add_argument("--date", help="AAAA-MM-DD. contexto e melhorias: dia a analisar (padrão: ontem); semana: data de referência (padrão: hoje), a lista é da semana seguinte; movimento: data de referência (padrão: hoje), o período é o dia ou a semana anterior")
+    parser.add_argument("--dry-run", action="store_true", help="contexto: gera os resumos sem gravar; semana, melhorias e movimento: imprime as mensagens sem enviar")
     parser.add_argument("--only-user", help="semana: envia só para este ID do Discord (teste)")
+    parser.add_argument("--period", choices=PERIODS, default="dia", help="movimento: dia (terça a sexta) ou semana (segunda)")
+    parser.add_argument("--only-project", help="movimento: só este projeto (UUID), para teste")
     a = parser.parse_args()
+    if a.job == "movimento":
+        ref = date.fromisoformat(a.date) if a.date else datetime.now(TZ).date()
+        try:
+            return run_movement(a.period, ref, a.dry_run, a.only_project)
+        except RoutineError as e:
+            print(f"movimento interrompido ({e.code})", file=sys.stderr)
+            notify([f"**Movimento do projeto** ({a.period}): interrompido ({e.code})."])
+            return 2
     if a.job == "semana":
         ref = date.fromisoformat(a.date) if a.date else datetime.now(TZ).date()
         try:

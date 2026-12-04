@@ -20,7 +20,7 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDownUp, CalendarDays, GripVertical, Plus } from "lucide-react";
+import { ArrowDownUp, CalendarDays, GripVertical, Plus, Repeat } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { TaskImport } from "@/components/project/task-import";
@@ -590,6 +590,12 @@ function TaskCard({
           <UserAvatar name={assignee} url={photoOf.get(t.assignee_id!)} />
         ) : (
           <span>Sem responsável</span>
+        )}
+        {t.routine_id && (
+          <span className="flex shrink-0 items-center" title="Tarefa de rotina">
+            <Repeat className="size-3.5" strokeWidth={1.75} aria-hidden />
+            <span className="sr-only">Tarefa de rotina</span>
+          </span>
         )}
         {t.due_date &&
           (overdue ? (
