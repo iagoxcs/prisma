@@ -1236,18 +1236,28 @@ def _office_client():
     return anthropic.Anthropic(api_key=_env("ANTHROPIC_API_KEY"), timeout=600, max_retries=2)
 
 
+# Originais sem modelo editável: o executor entrega um arquivo novo (P36).
+_NO_TEMPLATE_EXT = (".pdf", ".doc", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic")
+
+
+def _office_content(args: dict) -> str:
+    raw = args.get("conteudo")
+    if isinstance(raw, (list, dict)):
+        return json.dumps(raw, ensure_ascii=False, indent=1)
+    return raw if isinstance(raw, str) else ""
+
+
 def trabalhar_arquivo(args: dict, **_kw) -> str:
-    task = _str(args, "tarefa")
-    if not task:
-        return _out({"ok": False, "code": "invalid_args", "error": "Descreva a tarefa em 'tarefa'."})
+    paths = _office_paths(args)
+    try:
+        # Tamanhos conferidos antes do vínculo, da chave e da cota: pedido grande demais não gasta nada (P36).
+        task, content = _office.validate(_str(args, "tarefa") or "", _office_content(args), len(paths))
+    except _office.OfficeError as e:
+        return _out({"ok": False, "code": e.code, "error": str(e)})
     if err := _linked_check():
         return err
     if not _env("ANTHROPIC_API_KEY"):
         return _out({"ok": False, "code": "not_configured", "error": "Trabalho com arquivos não configurado."})
-    paths = _office_paths(args)
-    if len(paths) > _office.MAX_INPUTS:
-        return _out({"ok": False, "code": "invalid_args",
-                     "error": f"No máximo {_office.MAX_INPUTS} arquivos por pedido."})
     inputs: list[tuple[str, bytes]] = []
     try:
         for raw in paths:
@@ -1261,7 +1271,7 @@ def trabalhar_arquivo(args: dict, **_kw) -> str:
                      "error": "Limite diário de trabalhos com arquivo atingido. Tente amanhã ou peça a Iago para ampliar."})
     model = _env("PRISMA_OFFICE_MODEL") or _office.DEFAULT_MODEL
     try:
-        res = _office.run(_office_client(), task, inputs, model=model,
+        res = _office.run(_office_client(), task, inputs, content=content, model=model,
                           custom_skills=_office.custom_skill_ids(_env("PRISMA_OFFICE_SKILLS")))
     except _office.OfficeError as e:
         return _out({"ok": False, "code": e.code, "error": str(e)})
@@ -1271,8 +1281,8 @@ def trabalhar_arquivo(args: dict, **_kw) -> str:
                      "error": f"Falha no trabalho com o arquivo ({type(e).__name__}). Tente de novo."})
     for m, u in res.usage:
         _add_usage("bot", m, u)
-    print(f"prisma: trabalhar_arquivo: {len(inputs)} entrada(s), {len(res.outputs)} saída(s), "
-          f"{res.rounds} rodada(s)", flush=True)
+    print(f"prisma: trabalhar_arquivo: {len(inputs)} entrada(s), {len(content)} caractere(s) de conteudo, "
+          f"{len(res.outputs)} saída(s), {res.rounds} rodada(s)", flush=True)
     sent: list[dict] = []
     channel = _conversation_channel(user_id)
     for o in res.outputs:
@@ -1288,6 +1298,9 @@ def trabalhar_arquivo(args: dict, **_kw) -> str:
     if res.skipped:
         out["grandes_demais"] = res.skipped
         out["instrucao_grandes"] = "Estes arquivos passaram de 10 MB e não podem ir pelo Discord; peça uma versão menor."
+    if no_template := [n for n, _ in inputs if n.lower().endswith(_NO_TEMPLATE_EXT)]:
+        out["aviso_modelo"] = (", ".join(no_template) + ": PDF, .doc e imagem não têm modelo editável; o arquivo "
+                               "entregue é novo, não o original editado. Diga isso ao usuário.")
     out["instrucao"] = ("Os arquivos já foram enviados nesta conversa; não cole o conteúdo. Para anexar um deles a uma "
                         "tarefa, use prisma_anexar_arquivo com o caminho." if sent else
                         "Nenhum arquivo foi gerado; explique ao usuário com base no resumo.")
@@ -1758,8 +1771,9 @@ TOOLS += [
         "Gera um arquivo e envia nesta conversa (DM ou canal). txt, md, html, docx e pdf: envie 'conteudo' em Markdown "
         "(# títulos, - listas, 1. numeradas, | tabelas |, **negrito**). xlsx: envie 'tabela'. bpmn: envie 'processo' "
         "(BPMN 2.0 com diagrama, uma pool com uma raia por ator, abre no Camunda e no Bizagi; nome curto em cada elemento e o detalhe, como o GAP, em 'nota', que vira anotação ao lado da etapa). docx com "
-        "modelo 'timbrado' sai no papel timbrado oficial da Ambiente (FOR-AMBT-06). Não grava nada no "
-        "Prisma. Create file, write document, export, generate pdf word excel html bpmn, letterhead, gerar arquivo, "
+        "modelo 'timbrado' sai no papel timbrado oficial da Ambiente (FOR-AMBT-06). Cria sempre um arquivo NOVO a "
+        "partir do texto: não edita o arquivo recebido nem preserva o modelo dele; para isso, use "
+        "prisma_trabalhar_arquivo. Não grava nada no Prisma. Create file, write document, export, generate pdf word excel html bpmn, letterhead, gerar arquivo, "
         "criar documento, papel timbrado, planilha, fluxograma." + _NOTE,
         {"formato": {"type": "string", "enum": list(_files.WRITE_FORMATS)},
          "nome": {"type": "string", "description": "Nome do arquivo, sem extensão."},
@@ -1797,14 +1811,22 @@ TOOLS += [
         "fórmulas, formatação condicional ou gráfico; gráfico em imagem; converter formatos (ex.: docx em pdf, xls "
         "em xlsx); ler ou analisar formato que prisma_ler_arquivo não lê (.xls, .doc, imagem de tabela, planilha "
         "grande). Para documento simples em Markdown, prefira prisma_gerar_arquivo, que é mais rápido. Leva de 1 a "
-        "5 minutos: avise o usuário antes. Escreva em 'tarefa' o pedido completo e autossuficiente (o executor não vê "
-        "a conversa): objetivo, conteúdo, estrutura, público, modelo a seguir e nome do arquivo de saída. Não grava "
-        "nada no Prisma. Create or edit pptx docx xlsx pdf, presentation, slides, spreadsheet formulas, chart, "
+        "5 minutos: avise o usuário antes. Em 'tarefa', só as instruções, completas e autossuficientes (o executor "
+        "não vê a conversa): objetivo, estrutura, público, modelo a seguir e nome do arquivo de saída. Texto longo "
+        "(tabela de alterações aprovada, roteiro, ata, dados) vai em 'conteudo', até 300 mil caracteres; o documento "
+        "a editar vai em 'arquivos' ou 'caminho'. Se o original for PDF, .doc ou imagem, avise o usuário antes: não "
+        "há modelo editável e o arquivo sai novo. Não grava nada no Prisma. Create or edit pptx docx xlsx pdf, presentation, slides, spreadsheet formulas, chart, "
         "convert, editar arquivo, apresentação, planilha, gráfico, converter." + _NOTE,
-        {"tarefa": {"type": "string", "description": "Pedido completo e autossuficiente para o executor (até 8000 caracteres)."},
+        {"tarefa": {"type": "string", "description": "Só as instruções para o executor, completas e autossuficientes "
+                                                    "(até 8 mil caracteres). O texto longo vai em conteudo."},
+         "conteudo": {"type": "string", "description": "Opcional: texto longo que a tarefa usa (tabela de alterações, "
+                                                       "roteiro, ata, dados), até 300 mil caracteres. Chega ao "
+                                                       "executor como conteudo.md."},
          "arquivos": {"type": "array", "items": {"type": "string"},
                       "description": "Caminhos dos anexos da conversa (texto depois de 'It is saved at:') ou devolvidos "
-                                     "por prisma_gerar_arquivo, até 10. Opcional."}},
+                                     "por prisma_gerar_arquivo, até 10. Opcional."},
+         "caminho": {**_PATH, "description": "Opcional: um arquivo só, em vez de arquivos. " + _PATH["description"]},
+         "path": _PATH_ALIAS},
         ["tarefa"])),
     ("prisma_anexar_arquivo", anexar_arquivo, "📎", _schema(
         "prisma_anexar_arquivo",
