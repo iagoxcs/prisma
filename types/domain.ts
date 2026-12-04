@@ -79,6 +79,7 @@ export interface Task {
   due_date: string | null;
   position: number;
   routine_id?: string | null; // P29: tarefa gerada por uma rotina do projeto
+  concluded_at?: string | null; // preenchido pelo banco ao concluir; ordena a coluna Concluído do Quadro
 }
 
 /** Rotina do projeto (P29): gera a tarefa de cada período `lead_days` antes do prazo. */

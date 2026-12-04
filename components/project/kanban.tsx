@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import {
   closestCorners,
   DndContext,
+  pointerWithin,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
@@ -13,6 +14,7 @@ import {
   useSensor,
   useSensors,
   type Announcements,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -33,6 +35,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { categoryColor, OVERDUE_BADGE, TASK_STATUS_DOT } from "@/lib/theme/status";
 import { MSG_ERROR, SEGMENT_ITEM, SELECT_CLASS } from "@/lib/ui";
 import { cn } from "@/lib/utils";
+import { columnOrder } from "@/lib/board";
 import { BOARD_STATUSES, isOpenTask, TASK_STATUS_LABEL, todayISO, type Category, type Person, type Task, type TaskStatus } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 
@@ -49,6 +52,54 @@ type Override = { items: Task[]; until: Task[]; saving: boolean };
 
 const isColumn = (id: UniqueIdentifier): id is TaskStatus => (COLUMNS as UniqueIdentifier[]).includes(id);
 const byPosition = (a: Task, b: Task) => a.position - b.position;
+
+// Colisão do Quadro: vale a coluna sob o ponteiro. A coluna vazia recebe o card (o closestCorners puro media os
+// cantos da coluna inteira, que estica até a altura da maior, e perdia para os cards da coluna vizinha). Na coluna com
+// cards, o mais próximo dela. Fora de qualquer coluna (e no teclado, sem ponteiro), o closestCorners de sempre.
+// A coluna de cada card vem do SortableContext (data.sortable.containerId), sem ler o estado durante o render.
+type Droppable = Parameters<CollisionDetection>[0]["droppableContainers"][number];
+const columnOfDroppable = (c: Droppable): UniqueIdentifier | undefined => (isColumn(c.id) ? c.id : c.data.current?.sortable?.containerId);
+export const boardCollision: CollisionDetection = (args) => {
+  const byId = new Map(args.droppableContainers.map((c) => [c.id, c]));
+  const col = pointerWithin(args)
+    .map((hit) => byId.get(hit.id))
+    .map((c) => c && columnOfDroppable(c))
+    .find(Boolean);
+  if (!col) return closestCorners(args);
+  const inCol = args.droppableContainers.filter((c) => !isColumn(c.id) && columnOfDroppable(c) === col);
+  return inCol.length ? closestCorners({ ...args, droppableContainers: inCol }) : [{ id: col }];
+};
+
+// Concluído se ordena sozinho: os cards não abrem espaço ao passar o card por cima.
+export const noShift = () => null;
+
+// Durante o arraste, a coluna de destino fica destacada e a coluna vazia mostra onde soltar.
+export function columnClass(target: boolean) {
+  return cn("glass-coluna flex min-h-40 flex-col gap-2.5 p-3.5 transition-shadow duration-150", target && "ring-2 ring-ring");
+}
+
+export function EmptyColumn({ status, dragging }: { status: TaskStatus; dragging: boolean }) {
+  return dragging ? (
+    <p className="flex min-h-20 items-center justify-center rounded-lg border-2 border-dashed border-ring/60 px-3 text-center text-[0.8125rem] text-muted-foreground">
+      Solte aqui para mover para {TASK_STATUS_LABEL[status]}
+    </p>
+  ) : (
+    <p className="px-1 text-[0.8125rem] text-muted-foreground">Nenhuma tarefa aqui.</p>
+  );
+}
+
+export function ColumnTitle({ status, count, sortedDone = true }: { status: TaskStatus; count: number; sortedDone?: boolean }) {
+  return (
+    <div className="px-1 pb-1">
+      <h3 className="flex items-center gap-2">
+        <span className={cn("size-2 rounded-full", TASK_STATUS_DOT[status])} />
+        {TASK_STATUS_LABEL[status]}
+        <span className="num ml-auto text-sm font-normal text-muted-foreground">{count}</span>
+      </h3>
+      {status === "done" && sortedDone && <p className="text-xs text-muted-foreground">Conclusão mais recente primeiro</p>}
+    </div>
+  );
+}
 
 // Toque fica com o TouchSensor (com atraso); o PointerSensor atende mouse e caneta.
 class MousePointerSensor extends PointerSensor {
@@ -189,7 +240,7 @@ export function Kanban({
     (!filterOverdue || (!!t.due_date && isOpenTask(t.status) && t.due_date < today));
   const visibleOrder: Order = useMemo(() => {
     const o: Order = { todo: [], doing: [], done: [], cancelled: [] };
-    for (const t of [...base].sort(byPosition)) if (t.status !== "cancelled" && matches(t)) o[t.status].push(t.id);
+    for (const c of COLUMNS) o[c] = columnOrder(base.filter((t) => t.status === c && matches(t)), c);
     return o;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, filterAssignee, filterCategory, filterMine, filterOverdue, myId, today]);
@@ -251,7 +302,8 @@ export function Kanban({
     if (!o || !from || !to || from === to || !over) return;
     const id = String(active.id);
     const target = o[to].filter((x) => x !== id);
-    const at = isColumn(over.id) ? target.length : Math.max(0, target.indexOf(String(over.id)));
+    // Em Concluído entra no topo: é a conclusão mais recente.
+    const at = to === "done" ? 0 : isColumn(over.id) ? target.length : Math.max(0, target.indexOf(String(over.id)));
     target.splice(at, 0, id);
     writeOrder({ ...o, [from]: o[from].filter((x) => x !== id), [to]: target });
   }
@@ -268,7 +320,7 @@ export function Kanban({
     let o = orderRef.current;
     endMsgRef.current = null;
     if (!o || !col || !over) return onDragCancel();
-    if (!isColumn(over.id) && over.id !== active.id) {
+    if (col !== "done" && !isColumn(over.id) && over.id !== active.id) {
       const from = o[col].indexOf(id);
       const to = o[col].indexOf(String(over.id));
       if (from >= 0 && to >= 0) o = { ...o, [col]: arrayMove(o[col], from, to) };
@@ -287,9 +339,13 @@ export function Kanban({
     if (moved.status === status && before.join() === visibleIds.join()) return setOverride(null);
 
     const full = items.filter((t) => t.status === status && t.id !== id).sort(byPosition);
-    const { position, renumber } = placeInColumn(full, visibleIds, id);
+    // Concluído não usa a ordem manual: o card vai para o fim por position, e a tela ordena pela conclusão.
+    const { position, renumber } = status === "done" ? { position: Math.max(0, ...full.map((t) => t.position)) + 1, renumber: undefined } : placeInColumn(full, visibleIds, id);
     const nextPos = new Map(renumber ? renumber.map((x, i) => [x, i + 1]) : [[id, position]]);
-    const next = items.map((t) => (t.id === id ? { ...t, status, position: nextPos.get(id)! } : nextPos.has(t.id) ? { ...t, position: nextPos.get(t.id)! } : t));
+    const concluded_at = status !== "done" ? null : moved.status === "done" ? moved.concluded_at : new Date().toISOString();
+    const next = items.map((t) =>
+      t.id === id ? { ...t, status, concluded_at, position: nextPos.get(id)! } : nextPos.has(t.id) ? { ...t, position: nextPos.get(t.id)! } : t,
+    );
     setOverride({ items: next, until: tasksRef.current, saving: true });
 
     const supabase = getSupabase();
@@ -339,6 +395,7 @@ export function Kanban({
 
   const activeTask = activeId ? byId.get(activeId) : undefined;
   const card = { category, nameOf, photoOf, today };
+  const targetColumn = activeId ? COLUMNS.find((c) => shown[c].includes(activeId)) : undefined;
 
   return (
     <div className="space-y-5">
@@ -401,7 +458,7 @@ export function Kanban({
       <DndContext
         id={`kanban-${projectId}`}
         sensors={sensors}
-        collisionDetection={closestCorners}
+        collisionDetection={boardCollision}
         accessibility={{
           announcements,
           screenReaderInstructions: {
@@ -423,13 +480,9 @@ export function Kanban({
         )}
         <div className={cn("grid gap-4 lg:grid-cols-3", noResults && "hidden")}>
           {COLUMNS.map((status) => (
-            <Column key={status} status={status}>
-              <h3 className="flex items-center gap-2 px-1 pb-1">
-                <span className={cn("size-2 rounded-full", TASK_STATUS_DOT[status])} />
-                {TASK_STATUS_LABEL[status]}
-                <span className="num ml-auto text-sm font-normal text-muted-foreground">{shown[status].length}</span>
-              </h3>
-              <SortableContext id={status} items={shown[status]} strategy={verticalListSortingStrategy}>
+            <Column key={status} status={status} target={targetColumn === status}>
+              <ColumnTitle status={status} count={shown[status].length} />
+              <SortableContext id={status} items={shown[status]} strategy={status === "done" ? noShift : verticalListSortingStrategy}>
                 <ul className="flex flex-col gap-2.5">
                   {shown[status].map((id) => {
                     const t = byId.get(id);
@@ -437,7 +490,7 @@ export function Kanban({
                   })}
                 </ul>
               </SortableContext>
-              {shown[status].length === 0 && <p className="px-1 text-[0.8125rem] text-muted-foreground">Nenhuma tarefa aqui.</p>}
+              {shown[status].length === 0 && <EmptyColumn status={status} dragging={!!activeId} />}
               {canCreate && <ColumnAdd status={status} onAdd={addToColumn} />}
             </Column>
           ))}
@@ -452,10 +505,10 @@ export function Kanban({
   );
 }
 
-function Column({ status, children }: { status: TaskStatus; children: ReactNode }) {
+function Column({ status, target, children }: { status: TaskStatus; target: boolean; children: ReactNode }) {
   const { setNodeRef } = useDroppable({ id: status });
   return (
-    <section ref={setNodeRef} aria-label={TASK_STATUS_LABEL[status]} className="glass-coluna flex min-h-40 flex-col gap-2.5 p-3.5">
+    <section ref={setNodeRef} aria-label={TASK_STATUS_LABEL[status]} className={columnClass(target)}>
       {children}
     </section>
   );
