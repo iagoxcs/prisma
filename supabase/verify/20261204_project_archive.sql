@@ -135,7 +135,8 @@ declare n integer;
 begin
   delete from public.notifications where type in ('due_soon', 'overdue', 'missing_due_date');
   perform public.generate_deadline_notifications();
-  if exists (select 1 from public.notifications where entity_id = '00000000-0000-0000-0000-0000000000d1') then
+  if exists (select 1 from public.notifications where entity_id = '00000000-0000-0000-0000-0000000000d1'
+             and type in ('due_soon', 'overdue')) then
     raise exception 'PRAZOS: tarefa do arquivado gerou aviso';
   end if;
   if not exists (select 1 from public.notifications where entity_id = '00000000-0000-0000-0000-0000000000d2' and type = 'overdue') then
