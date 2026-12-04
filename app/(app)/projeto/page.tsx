@@ -42,7 +42,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "escopos", label: "Escopos" },
 ];
 const DEFAULT_TAB: Tab = "quadro";
-const TASK_COLS = "id, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position, routine_id";
+const TASK_COLS = "id, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position, routine_id, concluded_at";
 
 // Rotinas, Contexto e Escopos são só da equipe interna.
 const INTERNAL_TABS: Tab[] = ["rotinas", "contexto", "escopos"];

@@ -3,7 +3,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  closestCorners,
   DndContext,
   DragOverlay,
   KeyboardSensor,
@@ -20,7 +19,7 @@ import {
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CalendarDays, GripVertical, ListChecks, Plus, X } from "lucide-react";
-import { BodyPortal, placeInColumn } from "@/components/project/kanban";
+import { BodyPortal, boardCollision, ColumnTitle, columnClass, EmptyColumn, placeInColumn } from "@/components/project/kanban";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -187,7 +186,7 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
       <DndContext
         id="kanban-pessoal"
         sensors={sensors}
-        collisionDetection={closestCorners}
+        collisionDetection={boardCollision}
         accessibility={{
           screenReaderInstructions: {
             draggable: "Para mover a tarefa, pressione espaço ou Enter. Use as setas para trocar de posição ou de coluna e pressione espaço ou Enter para soltar. Esc cancela.",
@@ -200,12 +199,8 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
       >
         <div className="grid gap-4 lg:grid-cols-3">
           {COLUMNS.map((status) => (
-            <Column key={status} status={status}>
-              <h3 className="flex items-center gap-2 px-1 pb-1">
-                <span className={cn("size-2 rounded-full", TASK_STATUS_DOT[status])} />
-                {TASK_STATUS_LABEL[status]}
-                <span className="num ml-auto text-sm font-normal text-muted-foreground">{shown[status].length}</span>
-              </h3>
+            <Column key={status} status={status} target={!!activeId && shown[status].includes(activeId)}>
+              <ColumnTitle status={status} count={shown[status].length} sortedDone={false} />
               <SortableContext id={status} items={shown[status]} strategy={verticalListSortingStrategy}>
                 <ul className="flex flex-col gap-2.5">
                   {shown[status].map((id) => {
@@ -214,7 +209,7 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
                   })}
                 </ul>
               </SortableContext>
-              {shown[status].length === 0 && <p className="px-1 text-[0.8125rem] text-muted-foreground">Nenhuma tarefa aqui.</p>}
+              {shown[status].length === 0 && <EmptyColumn status={status} dragging={!!activeId} />}
               <ColumnAdd status={status} onAdd={addToColumn} />
             </Column>
           ))}
@@ -235,10 +230,10 @@ export function PersonalKanban({ tasks, onChanged }: { tasks: PersonalTask[]; on
   );
 }
 
-function Column({ status, children }: { status: TaskStatus; children: ReactNode }) {
+function Column({ status, target, children }: { status: TaskStatus; target: boolean; children: ReactNode }) {
   const { setNodeRef } = useDroppable({ id: status });
   return (
-    <section ref={setNodeRef} aria-label={TASK_STATUS_LABEL[status]} className="glass-coluna flex min-h-40 flex-col gap-2.5 p-3.5">
+    <section ref={setNodeRef} aria-label={TASK_STATUS_LABEL[status]} className={columnClass(target)}>
       {children}
     </section>
   );
