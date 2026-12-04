@@ -16,9 +16,12 @@
 // próprio autor, com a mesma prévia e confirmação das tarefas de projeto).
 // Onda 13 (P31, movement.ts): routine_project_movement devolve, por projeto com canal, o movimento das
 // tarefas no período (criadas, concluídas), as atrasadas e as abertas sem responsável ou sem prazo. Só leitura.
+// P38 (context.ts): get_context_entry lê um registro de Contexto inteiro, em páginas, e list_context_entries lista
+// os registros de um projeto sem o corpo; search_context avisa quando o trecho veio cortado.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
 import { ARCHIVED_MSG, isArchivedError, isArchivedRow } from "./archive.ts";
+import { ContextArgError, LIST_MAX, pageBody, parseInicio, parseKind } from "./context.ts";
 import { matchPeople } from "./people.ts";
 import { groupMovement, type MovementProject, type MovementRow, periodBounds } from "./movement.ts";
 import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
@@ -31,7 +34,11 @@ const MAX_ATTEMPTS = 3; // DV7
 const EXCERPT = 2000;
 // list_members (F3): id, nome e papel de quem está no projeto, para o LLM trocar o nome da ata por assignee_id.
 // search_users (onda 11): pessoa interna ativa pelo nome, para definir o responsável sem depender do projeto.
-const TOOLS = ["list_projects", "list_tasks", "get_task", "list_members", "search_users", "search_context", "search_knowledge"] as const;
+// get_context_entry e list_context_entries (P38): registro de Contexto inteiro, em páginas, e os registros do projeto.
+const TOOLS = [
+  "list_projects", "list_tasks", "get_task", "list_members", "search_users", "search_context", "search_knowledge",
+  "get_context_entry", "list_context_entries",
+] as const;
 // whoami (Etapa 6): só confirma que o autor está vinculado a um perfil ativo e interno, sem abrir sessão.
 // O plugin consulta antes de enviar um áudio ao provedor de transcrição.
 // preview_posted (O3): o plugin informa onde postou a prévia, para retomá-la depois de um reinício.
@@ -99,6 +106,16 @@ function queryArg(args: Args): string {
   const q = str(args, "query", true)!;
   if (q.length > 200) throw new GatewayError(400, "invalid_args", "A busca deve ter até 200 caracteres.");
   return q;
+}
+
+// Argumentos de context.ts: a recusa vira invalid_args com a mensagem da validação.
+function contextArg<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch (e) {
+    if (e instanceof ContextArgError) throw new GatewayError(400, "invalid_args", e.message);
+    throw e;
+  }
 }
 
 const cut = (text: string | null) => (text && text.length > EXCERPT ? `${text.slice(0, EXCERPT)}…` : text);
@@ -201,7 +218,41 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
       if (projectId) q = q.eq("project_id", projectId);
       const { data, error } = await q;
       if (error) throw error;
-      return (data ?? []).map(({ projects, ...r }) => ({ ...r, project: labelFromEmbed(projects), body: cut(r.body as string | null) }));
+      return (data ?? []).map(({ projects, ...r }) => {
+        const body = (r.body as string | null) ?? "";
+        return {
+          ...r, project: labelFromEmbed(projects), body: cut(body), caracteres: body.length,
+          ...(body.length > EXCERPT ? { cortado: "Trecho cortado: use get_context_entry com o id para ler inteiro." } : {}),
+        };
+      });
+    }
+    case "get_context_entry": {
+      const id = uuidArg(args, "id", true)!;
+      const inicio = contextArg(() => parseInicio(args.inicio));
+      const { data, error } = await db
+        .from("project_context_entries")
+        .select(`id, project_id, kind, title, meeting_date, participants, body, ${PROJECT_EMBED}`)
+        .eq("id", id)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new GatewayError(404, "not_found", "Registro de Contexto não encontrado, ou sem acesso.");
+      const { projects, body, ...entry } = data;
+      return { ...entry, project: labelFromEmbed(projects), ...pageBody(body as string | null, inicio) };
+    }
+    case "list_context_entries": {
+      const projectId = uuidArg(args, "project_id", true)!;
+      const kind = contextArg(() => parseKind(args.kind));
+      let q = db
+        .from("project_context_entries")
+        .select("id, kind, title, meeting_date, participants")
+        .eq("project_id", projectId)
+        .order("meeting_date", { ascending: false, nullsFirst: false })
+        .order("created_at", { ascending: false })
+        .limit(LIST_MAX);
+      if (kind) q = q.eq("kind", kind);
+      const { data, error } = await q;
+      if (error) throw error;
+      return data ?? [];
     }
     case "search_knowledge": {
       const query = queryArg(args);
