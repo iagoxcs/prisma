@@ -154,7 +154,7 @@ export function TaskPanel({
               </div>
             </header>
             {readOnly && <p className="text-sm text-muted-foreground">Projeto arquivado: a tarefa fica só para consulta.</p>}
-            {/* fieldset disabled desliga de uma vez campos, checklist e comentários do projeto arquivado. */}
+            {/* fieldset disabled desliga de uma vez campos e checklist do projeto arquivado. */}
             <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-7 border-0 p-0">
               <Details key={taskId} task={task} categories={categories} people={people} onChanged={onChanged} onClose={onClose} saverRef={saverRef} />
               <div id="checklist" className="scroll-mt-28">
@@ -164,9 +164,9 @@ export function TaskPanel({
             <div id="anexos" className="scroll-mt-28">
               <Attachments taskId={taskId} projectId={task.project_id} readOnly={readOnly} />
             </div>
-            <fieldset disabled={readOnly} id="comentarios" className="m-0 min-w-0 scroll-mt-28 border-0 p-0">
-              <Comments taskId={taskId} isExternal={isExternal} />
-            </fieldset>
+            <div id="comentarios" className="scroll-mt-28">
+              <Comments taskId={taskId} isExternal={isExternal} readOnly={readOnly} />
+            </div>
           </aside>
         </div>,
         document.body,
@@ -538,7 +538,7 @@ function Attachments({ taskId, projectId, readOnly }: { taskId: string; projectI
   );
 }
 
-function Comments({ taskId, isExternal }: { taskId: string; isExternal: boolean }) {
+function Comments({ taskId, isExternal, readOnly }: { taskId: string; isExternal: boolean; readOnly: boolean }) {
   const list = useQuery<TaskComment[]>(
     () =>
       getSupabase()
@@ -576,21 +576,25 @@ function Comments({ taskId, isExternal }: { taskId: string; isExternal: boolean 
             <p className="whitespace-pre-wrap">{c.body}</p>
           </li>
         ))}
-        {list.data?.length === 0 && <li className="text-sm text-muted-foreground">Sem comentários. Escreva o primeiro abaixo.</li>}
+        {list.data?.length === 0 && (
+          <li className="text-sm text-muted-foreground">{readOnly ? "Sem comentários." : "Sem comentários. Escreva o primeiro abaixo."}</li>
+        )}
       </ul>
-      <form onSubmit={add} className="space-y-2">
-        <textarea aria-label="Novo comentário" placeholder="Escreva um comentário" required rows={2} className={TEXTAREA_CLASS} value={body} onChange={(e) => setBody(e.target.value)} />
-        <div className="flex items-center justify-between gap-2">
-          {!isExternal ? (
-            <label className="flex min-h-11 items-center gap-2 text-[0.8125rem]">
-              <input type="checkbox" className="size-4 accent-primary" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Interno (oculto para externos)
-            </label>
-          ) : (
-            <span />
-          )}
-          <Button type="submit" variant="outline">Comentar</Button>
-        </div>
-      </form>
+      {!readOnly && (
+        <form onSubmit={add} className="space-y-2">
+          <textarea aria-label="Novo comentário" placeholder="Escreva um comentário" required rows={2} className={TEXTAREA_CLASS} value={body} onChange={(e) => setBody(e.target.value)} />
+          <div className="flex items-center justify-between gap-2">
+            {!isExternal ? (
+              <label className="flex min-h-11 items-center gap-2 text-[0.8125rem]">
+                <input type="checkbox" className="size-4 accent-primary" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Interno (oculto para externos)
+              </label>
+            ) : (
+              <span />
+            )}
+            <Button type="submit" variant="outline">Comentar</Button>
+          </div>
+        </form>
+      )}
       {(error || list.error) && <p role="alert" className={MSG_ERROR}>{error ?? list.error}</p>}
     </section>
   );
