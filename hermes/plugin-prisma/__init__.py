@@ -963,8 +963,12 @@ def criar_tarefas_lote(args: dict, **_kw) -> str:
         return _out({"ok": False, "code": "invalid_args",
                      "error": f"Até {BATCH_MAX} tarefas por prévia; foram {len(tarefas)}. Divida em lotes e avise o usuário."})
     tasks = []
-    for item in tarefas:
+    for n, item in enumerate(tarefas, 1):
         picked = _pick(item, _TASK_FIELDS) if isinstance(item, dict) else {}
+        if not _present(picked.get("title")):
+            return _out({"ok": False, "code": "invalid_args", "faltando": "title",
+                         "error": f"O item {n} da lista está sem title. Cada tarefa precisa de título: use a ação do "
+                                  "item; se não der para saber, pergunte ao usuário."})
         tasks.append({k: v for k, v in picked.items() if v is not None})
     return _propose_create(_str(args, "project_id"), tasks)
 
@@ -1373,7 +1377,7 @@ def ler_canal(args: dict, **_kw) -> str:
                               "texto ou enviar a conversa exportada em arquivo."})
     desde = _parse_day(args.get("desde"))
     if not desde:
-        return _out({"ok": False, "code": "invalid_args", "error": "Informe desde no formato AAAA-MM-DD."})
+        return _out({"ok": False, "code": "invalid_args", "faltando": "desde", "error": _hint("prisma_ler_canal", "desde")})
     today = _brt_today()
     ate = _parse_day(args.get("ate")) if args.get("ate") else today
     if not ate:
@@ -1413,10 +1417,94 @@ def ler_canal(args: dict, **_kw) -> str:
     return _out(res)
 
 
+# --- Argumentos obrigatórios (P37, plugin 0.17.0) -----------------------------------------------------------
+# O Hermes recusa, com um erro genérico, a chamada sem um campo `required` do schema, e o modelo repete a chamada
+# ou desiste. Por isso nenhum schema declara `required`: a descrição diz o que é obrigatório e o plugin confere
+# antes de qualquer rede, devolvendo invalid_args com o caminho para obter o argumento (listar ou perguntar).
+REQUIRED: dict[str, list[str]] = {}
+
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+HINT_PROJECT = ("Chame prisma_listar_projetos e use o id do projeto que o usuário citou; com mais de um candidato ou "
+                "nenhum, pergunte ao usuário qual é. Nunca chame sem project_id.")
+HINT_PERSONAL = (" Se o pedido é de tarefa pessoal, sem projeto ou para 'Minhas Tarefas', use "
+                 "prisma_criar_tarefa_pessoal, que não pede projeto.")
+HINT_TASK = ("Chame prisma_listar_tarefas com o project_id (de prisma_listar_projetos) e use o id da tarefa citada; com "
+             "mais de uma parecida ou nenhuma, pergunte ao usuário qual é. Nunca chame sem task_id.")
+_HINTS: dict[str, str] = {
+    "project_id": HINT_PROJECT,
+    "task_id": HINT_TASK,
+    "pending_id": "Use o pending_id devolvido pela ferramenta que propôs a alteração.",
+    "title": "Use o título que o usuário deu; se ele não disse, pergunte.",
+    "query": "Informe os termos da busca, em português.",
+    "nome": "Informe o nome ou parte do nome da pessoa citada.",
+    "body": "Informe o texto; se o usuário não disse, pergunte.",
+    "kind": "Use ata, transcricao ou anotacao, conforme o que o usuário enviou.",
+    "tarefas": "Informe a lista de tarefas, um item por tarefa, cada um com title.",
+    "tarefa": "Escreva em tarefa o pedido completo e autossuficiente para o executor (ele não vê a conversa).",
+}
+_TOOL_HINTS: dict[tuple[str, str], str] = {
+    ("prisma_criar_tarefa", "project_id"): HINT_PROJECT + HINT_PERSONAL,
+    ("prisma_criar_tarefas_lote", "project_id"): HINT_PROJECT + HINT_PERSONAL,
+    ("prisma_registrar_contexto", "title"): "Use o título do registro (ex.: 'Ata de reunião de DD/MM'); se não houver, pergunte.",
+    ("prisma_registrar_transcricao", "title"): "Use o título do registro (ex.: 'Áudio de DD/MM'); se não houver, pergunte.",
+    ("prisma_registrar_arquivo", "title"): "Use o título do registro (ex.: o nome do arquivo); se não houver, pergunte.",
+    ("prisma_gerar_arquivo", "nome"): "Informe o nome do arquivo, sem extensão.",
+}
+# Nomes alternativos aceitos pelo handler (o modelo às vezes usa o nome em inglês ou o do campo vizinho).
+_ALIASES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("prisma_buscar_pessoa", "nome"): ("nome", "query"),
+    ("prisma_gerar_arquivo", "nome"): ("nome", "titulo"),
+}
+_ID_SOURCE = {"project_id": "prisma_listar_projetos", "task_id": "prisma_listar_tarefas"}
+
+
+def _present(v) -> bool:
+    if isinstance(v, str):
+        return bool(v.strip())
+    if isinstance(v, (list, dict)):
+        return bool(v)
+    return v is not None
+
+
+def _hint(tool: str, arg: str) -> str:
+    if tool == "prisma_ler_canal" and arg == "desde":
+        today = _brt_today()
+        return (f"Informe desde no formato AAAA-MM-DD (horário de Brasília). Hoje é {today.isoformat()}; ontem foi "
+                f"{(today - timedelta(days=1)).isoformat()}. Se o usuário não disse o período, pergunte.")
+    if tool == "prisma_gerar_arquivo" and arg == "formato":
+        return "Use um destes: " + ", ".join(_files.WRITE_FORMATS) + "."
+    return _TOOL_HINTS.get((tool, arg)) or _HINTS.get(arg, "Pergunte ao usuário se ele não informou.")
+
+
+def _missing_args(tool: str, args: dict) -> str | None:
+    """invalid_args com orientação quando falta argumento obrigatório ou um id não tem forma de id."""
+    for arg in REQUIRED.get(tool, []):
+        names = _ALIASES.get((tool, arg), (arg,))
+        if not any(_present(args.get(n)) for n in names):
+            return _out({"ok": False, "code": "invalid_args", "faltando": arg,
+                         "error": f"Falta {arg}. {_hint(tool, arg)}"})
+        value = args.get(arg)
+        if arg in _ID_SOURCE and isinstance(value, str) and not _UUID_RE.match(value.strip()):
+            return _out({"ok": False, "code": "invalid_args", "faltando": arg,
+                         "error": f"{arg} é o id (UUID) devolvido por {_ID_SOURCE[arg]}, não o nome. {_hint(tool, arg)}"})
+    return None
+
+
+def _guarded(tool: str, handler):
+    def run(args=None, **kw):
+        if err := _missing_args(tool, args if isinstance(args, dict) else {}):
+            return err
+        return handler(args if isinstance(args, dict) else {}, **kw)
+    run.__name__ = handler.__name__
+    run.__doc__ = handler.__doc__
+    return run
+
+
 def _schema(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
     params: dict = {"type": "object", "properties": properties, "additionalProperties": False}
     if required:
-        params["required"] = required
+        REQUIRED[name] = list(required)
+        description += " Obrigatório: " + ", ".join(required) + "."
     return {"name": name, "description": description, "parameters": params}
 
 
@@ -1514,8 +1602,8 @@ TOOLS += [
         {"project_id": {**_UUID, "description": "id do projeto (de prisma_listar_projetos)."},
          "tarefas": {"type": "array", "minItems": 1, "maxItems": BATCH_MAX,
                      "description": "Uma tarefa por item da lista (numa ata, por marcador de 'Saídas e Responsáveis').",
-                     "items": {"type": "object", "properties": _TASK_PROPS, "required": ["title"],
-                               "additionalProperties": False}}},
+                     "items": {"type": "object", "properties": _TASK_PROPS, "additionalProperties": False,
+                               "description": "Cada item precisa de title."}}},
         ["project_id", "tarefas"])),
     ("prisma_criar_tarefa_pessoal", criar_tarefa_pessoal, "📌", _schema(
         "prisma_criar_tarefa_pessoal",
@@ -1772,6 +1860,9 @@ def _on_pre_gateway_dispatch(event=None, **_kw):
     names, new_text = result
     print("prisma: skill citada na mensagem: " + ", ".join(names), flush=True)
     return {"action": "rewrite", "text": new_text}
+
+
+TOOLS = [(name, _guarded(name, handler), emoji, schema) for name, handler, emoji, schema in TOOLS]
 
 
 def register(ctx) -> None:
