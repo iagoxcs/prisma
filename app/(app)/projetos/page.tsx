@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Search } from "lucide-react";
+import { Archive, Search } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
@@ -16,6 +16,7 @@ import { OVERDUE_BADGE, PROJECT_STATUS_COLOR } from "@/lib/theme/status";
 import { MSG_ERROR, ROW_LIST, SELECT_CLASS } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { inScope, useProjectScope } from "@/lib/use-project-scope";
+import { useStoredFlag } from "@/lib/use-stored-flag";
 import { PROJECT_STATUS_LABEL, todayISO, type Client, type Person, type Project, type ProjectStatus } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 
@@ -28,6 +29,7 @@ const SORTS: { id: Sort; label: string }[] = [
 const PAGE_SIZES = [10, 25, 50, 100] as const;
 const DEFAULT_SIZE = 25;
 const SIZE_KEY = "prisma-projects-page-size";
+const SHOW_ARCHIVED_KEY = "prisma.projetos.arquivados";
 
 // Busca sem diferenciar acentos nem maiúsculas.
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -62,14 +64,18 @@ function ProjetosLista() {
   // Admin vê só os projetos de que participa, salvo "Mostrar todos" (vale também em Cronograma, Indicadores e Documentos).
   const scope = useProjectScope();
   const { ready: scopeReady, ids: scopeIds, key: scopeKey } = scope;
+  // E6: arquivados ficam fora; "Mostrar arquivados" os inclui na lista, marcados (escolha guardada no navegador).
+  const [showArchived, setShowArchived] = useStoredFlag(SHOW_ARCHIVED_KEY);
 
   useEffect(() => {
     if (!scopeReady) return;
     let active = true;
     const supabase = getSupabase();
     Promise.all([
-      inScope(supabase.from("projects").select("id, client_id, name, status, manager_id, start_date, end_date, clients(name)"), scopeIds, "id")
-        .order("created_at", { ascending: false }),
+      (() => {
+        const q = inScope(supabase.from("projects").select("id, client_id, name, status, manager_id, start_date, end_date, archived_at, clients(name)"), scopeIds, "id");
+        return (showArchived ? q : q.is("archived_at", null)).order("created_at", { ascending: false });
+      })(),
       isExternal
         ? Promise.resolve({ data: [], error: null })
         : supabase.from("clients").select("id, name, status").eq("status", "ativo").order("name"),
@@ -85,7 +91,7 @@ function ProjetosLista() {
     };
     // scopeIds acompanha scopeKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isExternal, version, scopeReady, scopeKey]);
+  }, [isExternal, version, scopeReady, scopeKey, showArchived]);
 
   // Nomes dos gerentes para o filtro (o select de projetos traz só manager_id).
   const managerIds = useMemo(() => [...new Set(projects.flatMap((p) => (p.manager_id ? [p.manager_id] : [])))].sort().join(","), [projects]);
@@ -277,8 +283,12 @@ function ProjetosLista() {
             {filtering && (
               <Button type="button" variant="ghost" onClick={clearFilters}>Limpar filtros</Button>
             )}
+            <label className="ml-auto flex min-h-11 items-center gap-2 text-foreground">
+              <input type="checkbox" className="size-4 accent-primary" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+              Mostrar arquivados
+            </label>
             {scope.isAdmin && (
-              <label className="ml-auto flex min-h-11 items-center gap-2 text-foreground">
+              <label className="flex min-h-11 items-center gap-2 text-foreground">
                 <input
                   type="checkbox"
                   className="size-4 accent-primary"
@@ -304,7 +314,12 @@ function ProjetosLista() {
                       {p.clients?.name && <span className="truncate text-[0.8125rem] text-muted-foreground">{p.clients.name}</span>}
                     </span>
                     <span className="flex items-center gap-3">
-                      {overdue && <span className={cn("num rounded-md px-2.5 py-0.5 text-xs", OVERDUE_BADGE)}>vencido {shortDate(p.end_date!)}</span>}
+                      {p.archived_at && (
+                        <span className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-0.5 text-xs text-muted-foreground">
+                          <Archive className="size-3.5" strokeWidth={1.75} aria-hidden /> Arquivado
+                        </span>
+                      )}
+                      {overdue && !p.archived_at && <span className={cn("num rounded-md px-2.5 py-0.5 text-xs", OVERDUE_BADGE)}>vencido {shortDate(p.end_date!)}</span>}
                       <span className="flex items-center gap-2">
                         <span className="size-2 rounded-full" style={{ background: PROJECT_STATUS_COLOR[p.status] }} />
                         {PROJECT_STATUS_LABEL[p.status]}

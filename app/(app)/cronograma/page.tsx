@@ -20,6 +20,7 @@ export default function CronogramaPage() {
       !scope.ready
         ? waitScope()
         : inScope(getSupabase().from("projects").select("id, client_id, name, status, manager_id, start_date, end_date, clients(name)"), scope.ids, "id")
+            .is("archived_at", null) // E6: arquivado fora do portfólio
             .order("start_date", { ascending: true, nullsFirst: false })
             .then((r) => ({ data: r.data as unknown as Project[] | null, error: r.error })),
     [scope.key],
