@@ -544,6 +544,7 @@ export type Database = {
       personal_tasks: {
         Row: {
           checklist: Json
+          concluded_at: string | null
           created_at: string
           due_date: string | null
           id: string
@@ -556,6 +557,7 @@ export type Database = {
         }
         Insert: {
           checklist?: Json
+          concluded_at?: string | null
           created_at?: string
           due_date?: string | null
           id?: string
@@ -568,6 +570,7 @@ export type Database = {
         }
         Update: {
           checklist?: Json
+          concluded_at?: string | null
           created_at?: string
           due_date?: string | null
           id?: string
@@ -788,6 +791,8 @@ export type Database = {
       }
       projects: {
         Row: {
+          archived_at: string | null
+          archived_by: string | null
           client_id: string | null
           created_at: string
           discord_channel_id: string | null
@@ -800,6 +805,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          archived_at?: string | null
+          archived_by?: string | null
           client_id?: string | null
           created_at?: string
           discord_channel_id?: string | null
@@ -812,6 +819,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          archived_at?: string | null
+          archived_by?: string | null
           client_id?: string | null
           created_at?: string
           discord_channel_id?: string | null
@@ -824,6 +833,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "projects_archived_by_fkey"
+            columns: ["archived_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "projects_client_id_fkey"
             columns: ["client_id"]
@@ -1483,6 +1499,7 @@ export type Database = {
       is_project_member: { Args: { pid: string }; Returns: boolean }
       knowledge_item_id: { Args: { object_name: string }; Returns: string }
       profile_by_discord_id: { Args: { p_discord_id: string }; Returns: string }
+      project_is_archived: { Args: { pid: string }; Returns: boolean }
       record_ai_usage: {
         Args: {
           p_cache_read: number
