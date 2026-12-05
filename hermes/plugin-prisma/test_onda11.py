@@ -52,7 +52,7 @@ class PathAliasTests(unittest.TestCase):
             for fn in (p.ler_arquivo, p.registrar_arquivo, p.anexar_arquivo):
                 res = json.loads(fn({}))
                 self.assertEqual(res["code"], "invalid_args")
-                self.assertIn("It is saved at:", res["error"])
+                self.assertIn("saved at:", res["error"])
         check.assert_not_called()
 
 

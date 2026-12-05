@@ -80,8 +80,10 @@ def resolve_cached(raw: str) -> Path:
     if p.is_symlink():
         raise FileError("Arquivo não permitido.")
     p = p.resolve()
-    if not p.is_relative_to(base) or not p.is_file():
+    if not p.is_relative_to(base):
         raise FileError("Só leio arquivos enviados na conversa (anexos) ou gerados por mim.")
+    if not p.is_file():  # P39a: caminho certo, arquivo que já saiu do cache
+        raise FileError("O arquivo não está mais disponível. Peça para reenviá-lo nesta conversa ou colar o texto.")
     if p.stat().st_size > MAX_READ_BYTES:
         raise FileError("Arquivo grande demais (limite de 20 MB).")
     return p
