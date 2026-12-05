@@ -343,6 +343,11 @@ STT_KEY_ENV = "PRISMA_STT_OPENAI_KEY"
 STT_MAX_BYTES = 24 * 1024 * 1024  # limite da OpenAI: 25 MB por arquivo
 TRANSCRIPT_TTL_S = 30 * 60
 _TRANSCRIPTS: dict[str, tuple[float, str]] = {}
+# P39a: motivo da última falha de transcrição por pessoa. O Hermes avisa o modelo só com "could not be
+# transcribed"; prisma_ver_transcricao devolve o motivo e a alternativa. Vale o último áudio: transcrição nova
+# apaga a falha e falha nova apaga a transcrição.
+_STT_FAILS: dict[str, tuple[float, str, str]] = {}
+STT_ALT_RETRY = "Peça para reenviar o áudio daqui a pouco ou para escrever o texto aqui."
 
 
 def _remember_transcript(user_id: str, text: str) -> None:
@@ -350,6 +355,35 @@ def _remember_transcript(user_id: str, text: str) -> None:
     for k in [k for k, (ts, _) in _TRANSCRIPTS.items() if now - ts > TRANSCRIPT_TTL_S]:
         _TRANSCRIPTS.pop(k, None)
     _TRANSCRIPTS[user_id] = (now, text)
+    _STT_FAILS.pop(user_id, None)
+
+
+def _remember_stt_failure(user_id: str, motivo: str, alternativa: str) -> None:
+    now = time.time()
+    for k in [k for k, (ts, *_) in _STT_FAILS.items() if now - ts > TRANSCRIPT_TTL_S]:
+        _STT_FAILS.pop(k, None)
+    _STT_FAILS[user_id] = (now, motivo, alternativa)
+    _TRANSCRIPTS.pop(user_id, None)
+
+
+def _last_stt_failure(user_id: str) -> tuple[str, str] | None:
+    item = _STT_FAILS.get(user_id)
+    if not item or time.time() - item[0] > TRANSCRIPT_TTL_S:
+        return None
+    return item[1], item[2]
+
+
+def _no_transcript(user_id: str) -> str:
+    """Sem transcrição: o motivo da última falha, se houver, com a alternativa; senão, pede o áudio de novo."""
+    if fail := _last_stt_failure(user_id):
+        motivo, alternativa = fail
+        return _out({"ok": False, "code": "transcription_failed", "motivo": motivo, "alternativa": alternativa,
+                     "error": f"A transcrição do último áudio falhou: {motivo}. Diga isso ao usuário e ofereça a "
+                              f"alternativa: {alternativa} Não invente o conteúdo do áudio."})
+    return _out({"ok": False, "code": "no_transcript",
+                 "error": "Não há transcrição recente deste usuário (vale 30 minutos, só mensagens de voz na DM). "
+                          "Peça que ele envie a mensagem de voz de novo na DM ou escreva o texto; não invente o "
+                          "conteúdo."})
 
 
 def _last_transcript(user_id: str) -> str | None:
@@ -380,25 +414,62 @@ def _multipart(fields: dict, file_field: str, filename: str, mime: str, content:
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
-def _stt_fail(message: str) -> dict:
-    return {"success": False, "transcript": "", "provider": "prisma_stt", "error": message}
+def _stt_fail(motivo: str, user_id: str | None = None, alternativa: str = STT_ALT_RETRY) -> dict:
+    """Registra o motivo no log (nunca o conteúdo do áudio) e guarda para prisma_ver_transcricao."""
+    print(f"prisma: transcrição não feita ({motivo})", flush=True)
+    if user_id:
+        _remember_stt_failure(user_id, motivo, alternativa)
+    return {"success": False, "transcript": "", "provider": "prisma_stt", "error": f"Áudio não transcrito: {motivo}."}
+
+
+def _stt_reason(e: BaseException) -> tuple[str, str]:
+    """(motivo, alternativa) de uma exceção da transcrição, sem dados do áudio."""
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code in (401, 403):
+            return (f"a API de transcrição recusou a chave (HTTP {e.code})",
+                    "Peça para escrever o texto aqui e avise o administrador do Prisma.")
+        if e.code == 429:
+            return ("a API de transcrição está no limite de uso (HTTP 429)",
+                    "Peça para reenviar o áudio em alguns minutos ou para escrever o texto aqui.")
+        if e.code == 413:
+            return ("o áudio é grande demais para a API (HTTP 413)",
+                    "Peça um áudio mais curto, em partes, ou o texto escrito.")
+        return f"a API de transcrição respondeu com erro (HTTP {e.code})", STT_ALT_RETRY
+    if isinstance(e, subprocess.TimeoutExpired):
+        return "a conversão do áudio (ffmpeg) passou do tempo", STT_ALT_RETRY
+    if isinstance(e, subprocess.CalledProcessError):
+        return ("o ffmpeg não conseguiu converter o áudio (formato não suportado ou arquivo corrompido)",
+                "Peça para gravar de novo como mensagem de voz do Discord ou para escrever o texto aqui.")
+    if isinstance(e, TimeoutError) or (isinstance(e, urllib.error.URLError) and isinstance(e.reason, TimeoutError)):
+        return "a API de transcrição não respondeu a tempo", STT_ALT_RETRY
+    if isinstance(e, urllib.error.URLError):
+        return "sem conexão com a API de transcrição", STT_ALT_RETRY
+    if isinstance(e, FileNotFoundError):
+        return ("o arquivo do áudio não estava mais disponível",
+                "Peça para reenviar a mensagem de voz ou para escrever o texto aqui.")
+    return f"erro inesperado na transcrição ({type(e).__name__})", STT_ALT_RETRY
 
 
 def transcribe_voice(file_path: str, language: str | None = None, prompt: str | None = None) -> dict:
+    user_id = None
     try:
+        _, _, user_id = _session()
         if not _in_dm():  # DP6: áudio só na DM, sem chamar o gateway
-            return _stt_fail("Áudio não transcrito: a transcrição só funciona na DM com o bot.")
+            return _stt_fail("a transcrição só funciona na DM com o bot", user_id,
+                             "Peça para reenviar a mensagem de voz na DM com o bot ou para escrever o texto aqui.")
         check = _request("whoami", {})
         if not check.get("ok"):
-            return _stt_fail("Áudio não transcrito: só funciona para contas vinculadas ao Prisma.")
-        _, _, user_id = _session()
+            return _stt_fail("a transcrição só funciona para contas vinculadas ao Prisma", user_id,
+                             "Peça para escrever o texto aqui; para usar áudio, a pessoa vincula o Discord no Prisma.")
         key = _env(STT_KEY_ENV)
         if not key:
-            return _stt_fail("Transcrição não configurada.")
+            return _stt_fail("a transcrição não está configurada no servidor", user_id,
+                             "Peça para escrever o texto aqui e avise o administrador do Prisma.")
         with tempfile.TemporaryDirectory(prefix="prisma-stt-") as tmp:
             mp3 = _to_mp3(file_path, tmp)
             if os.path.getsize(mp3) > STT_MAX_BYTES:
-                return _stt_fail("Áudio longo demais para transcrever.")
+                return _stt_fail("o áudio é longo demais (limite de 25 MB depois de convertido)", user_id,
+                                 "Peça um áudio mais curto, em partes, ou o texto escrito.")
             with open(mp3, "rb") as f:
                 audio = f.read()
         fields = {"model": STT_MODEL, "language": "pt", "response_format": "json"}
@@ -414,11 +485,13 @@ def transcribe_voice(file_path: str, language: str | None = None, prompt: str | 
         _add_usage("transcricao", STT_MODEL, data.get("usage"))  # O5: só contagens
         text = (data.get("text") or "").strip()
         if not text:
-            return _stt_fail("Não identifiquei fala no áudio.")
+            return _stt_fail("não identifiquei fala no áudio", user_id,
+                             "Peça para gravar de novo, mais perto do microfone, ou para escrever o texto aqui.")
         _remember_transcript(user_id, text)
         return {"success": True, "transcript": text, "provider": "prisma_stt"}
     except Exception as e:  # noqa: BLE001 — o provedor nunca levanta exceção
-        return _stt_fail(f"Falha na transcrição ({type(e).__name__}).")
+        motivo, alternativa = _stt_reason(e)
+        return _stt_fail(motivo, user_id, alternativa)
 
 
 # --- Discord (API REST, com o token do bot) ----------------------------------------------------------------
@@ -1014,10 +1087,7 @@ def registrar_transcricao(args: dict, **_kw) -> str:
     _, _, user_id = _session()
     text = _last_transcript(user_id)
     if not text:
-        return json.dumps({
-            "ok": False, "code": "no_transcript",
-            "error": "Não há transcrição recente deste usuário (vale 30 minutos). Peça que ele envie o áudio de novo.",
-        }, ensure_ascii=False)
+        return _no_transcript(user_id)
     params = _pick(args, ("project_id", "title", "meeting_date", "participants"))
     out = _propose("add_context_entry", {**params, "kind": "transcricao", "body": text})
     res = json.loads(out)
@@ -1043,9 +1113,7 @@ def ver_transcricao(args: dict, **_kw) -> str:
         return _out({"ok": False, "code": "discord_only", "error": MSG_ONLY_DISCORD})
     text = _last_transcript(user_id)
     if not text:
-        return _out({"ok": False, "code": "no_transcript",
-                     "error": "Não há transcrição recente deste usuário (vale 30 minutos, só mensagens de voz na DM). "
-                              "Peça que ele envie a mensagem de voz de novo; não invente o conteúdo."})
+        return _no_transcript(user_id)
     return _out({"ok": True, **_transcript_payload(text)})
 
 
@@ -1099,8 +1167,10 @@ def _linked_check() -> str | None:
     return None
 
 
-MSG_NO_PATH = ("Informe caminho: o texto depois de 'It is saved at:' na mensagem do anexo, ou o caminho devolvido por "
-               "prisma_gerar_arquivo.")
+MSG_NO_PATH = ("Informe caminho: o texto depois de 'saved at:' na mensagem do anexo, ou o caminho devolvido por "
+               "prisma_gerar_arquivo. Procure-o nas mensagens anteriores desta conversa antes de dizer que não há "
+               "anexo. Se não achar (a conversa pode ter sido resumida, ou o arquivo foi postado no canal sem chamar "
+               "o bot), peça para reenviar o arquivo nesta conversa ou colar o texto.")
 
 
 def _path_arg(args: dict) -> str | None:
@@ -1446,6 +1516,9 @@ def ler_canal(args: dict, **_kw) -> str:
            "mensagens": len(lines), "aviso": MSG_CHANNEL_DATA, "conteudo": text[:READ_MAX_CHARS]}
     if not lines:
         res["observacao"] = f"Nenhuma mensagem de pessoas no {origem} no período."
+    if "[anexos: " in text:
+        res["anexos"] = ("Os anexos listados ficaram no canal e não chegaram até mim: não consigo abri-los. Para ler "
+                         "um deles, peça ao usuário para reenviá-lo nesta conversa, chamando @prisma.")
     if capped:
         res["limite"] = (f"Parei nas primeiras {CHANNEL_READ_MAX_MSGS} mensagens do período; peça um período menor "
                          "para ver o resto.")
