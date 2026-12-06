@@ -101,6 +101,13 @@ def safe_filename(name: str, fmt: str) -> str:
     return f"{stem}.{fmt}"
 
 
+def safe_basename(name: str) -> str:
+    """Nome de arquivo vindo de fora (anexo do Discord), sem pastas nem caracteres estranhos."""
+    base = os.path.basename((name or "").replace("\\", "/")).strip()
+    base = re.sub(r"[^\w.\- ()]+", "_", base).strip(" .")[:120]
+    return base or "arquivo"
+
+
 def save_generated(data: bytes, filename: str) -> Path:
     d = doc_dir()
     d.mkdir(parents=True, exist_ok=True)

@@ -165,7 +165,7 @@ class AttachmentGuidanceTests(unittest.TestCase):
              mock.patch.object(p, "_fetch_channel", return_value=(msgs, False)):
             res = json.loads(p.ler_canal({"desde": "2026-12-04"}))
         self.assertIn("[anexos: POP.docx]", res["conteudo"])
-        self.assertIn("não chegaram até mim", res["anexos"])
+        self.assertIn("prisma_ler_anexo_canal", res["anexos"])
 
         msgs[0]["attachments"] = []
         with mock.patch.object(p, "_in_dm", return_value=False), \
