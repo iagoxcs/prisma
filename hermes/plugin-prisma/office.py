@@ -22,7 +22,9 @@ import os
 import re
 import time
 
-DEFAULT_MODEL = "claude-opus-5-5"
+# Sonnet 5.5 desde 07/12/2026 (plugin 0.21.1): no Opus, os trabalhos com arquivo eram a maior parte do custo.
+# PRISMA_OFFICE_MODEL no data/.env troca o modelo sem reinstalar.
+DEFAULT_MODEL = "claude-sonnet-5-5"
 CODE_TOOL = {"type": "code_execution_20250825", "name": "code_execution"}
 # Opt-in legado aceito em qualquer versão da API; o SDK do contêiner do Hermes (0.x) ainda manda a versão antiga.
 BETAS = ["code-execution-2025-08-25"]
