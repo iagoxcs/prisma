@@ -196,6 +196,16 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(res["code"], "not_linked")
         mk.assert_not_called()
 
+    def test_executor_delivers_only_requested_formats(self):
+        # P43: o executor não gera PDF junto do .docx, e o render de conferência fica fora de $OUTPUT_DIR.
+        self.assertIn("se ela pede .docx, não gere também .pdf", office.SYSTEM)
+        self.assertIn("fica fora de $OUTPUT_DIR", office.SYSTEM)
+
+    def test_description_asks_to_batch_revisions(self):
+        desc = next(s for n, _, _, s in p.TOOLS if n == "prisma_trabalhar_arquivo")["description"]
+        self.assertIn("junte todos os ajustes", desc)
+        self.assertIn("PDF só se a pessoa pedir", desc)
+
     def test_missing_task(self):
         res = json.loads(p.trabalhar_arquivo({}))
         self.assertEqual(res["code"], "invalid_args")

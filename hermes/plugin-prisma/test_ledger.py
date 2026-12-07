@@ -111,7 +111,9 @@ class RetentionTests(LedgerCase):
         self.assertTrue((d / "2026-01-01.jsonl").exists())
 
 
-class OfficeTests(LedgerCase):
+class OfficeHarness(LedgerCase):
+    """Chama prisma_trabalhar_arquivo com a API, o Discord e o gateway simulados (sem testes próprios)."""
+
     def _call(self, client, *, user: str = LUCAS, env=None):
         env = {"ANTHROPIC_API_KEY": "k", **(env or {})}
         self.who.return_value = _who(user_id=user)
@@ -128,6 +130,8 @@ class OfficeTests(LedgerCase):
         return FakeClient([_resp("pause_turn"), _resp("end_turn", _exec_result("f1", "f2"), NS(type="text", text="Feito."))],
                           {"f1": ("POP.RH.02.docx", b"d"), "f2": ("POP.RH.02.pdf", b"p")})
 
+
+class OfficeTests(OfficeHarness):
     def test_job_line_has_summed_tokens_and_file_names(self):
         res = self._call(self._ok_client())
         self.assertTrue(res["ok"])
@@ -167,6 +171,29 @@ class OfficeTests(LedgerCase):
         p._OFFICE_INFLIGHT[LUCAS] = 1
         res = self._call(FakeClient([]), env={"PRISMA_OFFICE_DAILY_LIMIT": "1"})
         self.assertEqual(res["code"], "daily_limit")
+
+
+class RevisionWarningTests(OfficeHarness):
+    """P43 (0.24.0): do 3º trabalho da mesma pessoa na mesma conversa em 2 horas, o resultado pede para juntar."""
+
+    def test_third_job_in_the_same_session_gets_the_warning(self):
+        first, second = self._call(self._ok_client()), self._call(self._ok_client())
+        self.assertNotIn("aviso_revisoes", first)
+        self.assertNotIn("aviso_revisoes", second)
+        third = self._call(self._ok_client())
+        self.assertIn("já gerou 3 arquivos nas últimas 2 horas", third["aviso_revisoes"])
+
+    def test_other_session_and_old_jobs_do_not_count(self):
+        self._call(self._ok_client())
+        self._call(self._ok_client())
+        with mock.patch.object(p, "_session_who", return_value=_who(session_id="sess_b")):
+            res = p._ledger_recent_jobs(LUCAS, "sess_b")
+        self.assertEqual(res, 0)
+        old = {"kind": "arquivo", "user_id": LUCAS, "session_id": "sess_a"}
+        with mock.patch.object(p.time, "time", return_value=p.time.time() - 3 * 3600):
+            p._ledger_write(old)
+        self.assertEqual(p._ledger_recent_jobs(LUCAS, "sess_a"), 2)
+        self.assertEqual(p._ledger_recent_jobs(MARIA, "sess_a"), 0)
 
 
 if __name__ == "__main__":
