@@ -11,8 +11,8 @@ Regras (H9, N5):
 - Idempotente: reexecutar o mesmo dia atualiza a entrada de cada projeto (source_ref = canal:data, único por projeto).
 - O log (journald) registra só contagens e códigos, nunca o conteúdo das mensagens.
 
-Uso: prisma_routine.py [--job contexto|semana|melhorias|movimento] [--date AAAA-MM-DD] [--dry-run]
-     [--only-user ID] [--period dia|semana] [--only-project UUID]
+Uso: prisma_routine.py [--job contexto|semana|melhorias|movimento|custo] [--date AAAA-MM-DD] [--dry-run]
+     [--only-user ID] [--period dia|semana] [--only-project UUID] [--parcial]
 Sem --date, resume o dia anterior (o timer roda logo depois da meia-noite, com o dia completo).
 --job semana (P19, timer de sexta às 10:00): envia por DM a cada pessoa as tarefas de projeto com prazo na
 semana seguinte (routine_week_tasks), com texto redigido pelo LLM.
@@ -20,6 +20,8 @@ semana seguinte (routine_week_tasks), com texto redigido pelo LLM.
 reclamações do dia anterior e manda por DM a Iago (IMPROVEMENTS_DM_USER_ID) as melhorias propostas pelo LLM.
 --job movimento --period dia|semana (P31, timers das 08:00): posta no canal de cada projeto as tarefas criadas,
 concluídas e atrasadas e as abertas sem responsável ou prazo (routine_project_movement), sem LLM.
+--job custo (P42b, timer diário às 07:30): lê o livro de uso do Hermes (P42a) e o state.db (só leitura) e manda por
+DM a Iago (IMPROVEMENTS_DM_USER_ID) o custo do dia anterior por pessoa, a preço de tabela, sem LLM.
 Variáveis: ROUTINE_SECRET, DISCORD_BOT_TOKEN, ANTHROPIC_API_KEY, OPS_CHANNEL_ID, DISCORD_GUILD_ID e,
 opcionais, PRISMA_GATEWAY_URL, LLM_BASE_URL, LLM_MODEL, ROUTINE_IGNORE_CHANNELS (IDs separados por vírgula).
 """
@@ -860,16 +862,274 @@ def run_improvements(day: date, dry_run: bool) -> int:
     return 0
 
 
-JOBS = ("contexto", "semana", "melhorias", "movimento")
+# --- Custo da IA por pessoa (P42b) ---------------------------------------------------------------------------
+# Todo dia às 07:30 (timer prisma-custo, com o mesmo endurecimento do prisma-melhorias): lê o livro de uso que o
+# plugin do Hermes grava (P42a, data/prisma/uso/AAAA-MM-DD.jsonl) e o state.db, os dois só para leitura, calcula o
+# custo do dia anterior por pessoa a preço de tabela e manda a Iago por DM (IMPROVEMENTS_DM_USER_ID). A pessoa é o
+# autor da mensagem, gravado em cada linha; chamada em segundo plano sem autor é resolvida pela sessão no
+# state.db. Sem LLM. O journald e o #prisma-operacao recebem só contagens e o total.
+
+HERMES_USAGE_DIR = os.environ.get("HERMES_USAGE_DIR", "/docker/hermes-agent-iipr/data/prisma/uso")
+COST_TOP_JOBS = 5
+
+# US$ por milhão de tokens (decisão DP3: tabela mantida no repositório). Claude, pela tabela da API: Sonnet 5.5
+# 2/10 com leitura de cache a 0,10; Opus 5.5 4/20 e 0,20; Haiku 5.5 0,10/0,50 (leitura de cache estimada em 0,01).
+# Escrita de cache: 1,25× a entrada com validade de 5 min e 2× com 1 h. A conversa do Discord grava com 1 h
+# (cache_ttl auto do Hermes para mensageria); trabalho com arquivo e auxiliares, com 5 min. OpenAI
+# gpt-4o-transcribe: texto 2,50/10 e áudio 6 (página de preços, conferida em 07/12/2026).
+PRICES: dict[str, dict[str, float]] = {
+    "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.10},
+    "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.20},
+    "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01},
+    "gpt-4o-transcribe": {"input": 2.50, "output": 10.0, "audio": 6.0},
+}
+CACHE_WRITE_FACTOR = {"conversa": 2.0}  # demais tipos: 1,25
+COST_GROUPS = (("conversa", "conversa"), ("arquivo", "arquivos"), ("voz", "voz"), ("auxiliar", "auxiliares"))
+
+
+def price_for(model: str | None) -> dict[str, float] | None:
+    """Preço do modelo; aceita sufixo de versão (claude-sonnet-5-5-AAAAMMDD)."""
+    name = str(model or "")
+    for key in sorted(PRICES, key=len, reverse=True):
+        if name == key or name.startswith(key + "-"):
+            return PRICES[key]
+    return None
+
+
+def _n(row: dict, field: str) -> int:
+    try:
+        return max(int(row.get(field) or 0), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def row_cost(row: dict) -> float | None:
+    """Custo da linha em US$, ou None se o modelo não estiver na tabela."""
+    price = price_for(row.get("model"))
+    if price is None:
+        return None
+    kind = str(row.get("kind") or "")
+    write = price["input"] * CACHE_WRITE_FACTOR.get(kind, 1.25)
+    total = (_n(row, "input") * price["input"] + _n(row, "output") * price["output"]
+             + _n(row, "cache_read") * price.get("cache_read", price["input"] * 0.1)
+             + _n(row, "cache_write") * write + _n(row, "audio") * price.get("audio", price["input"]))
+    return total / 1_000_000
+
+
+def cost_group(kind: str) -> str:
+    for prefix, label in COST_GROUPS:
+        if kind == prefix or kind.startswith(prefix + ":"):
+            return label
+    return "auxiliares"
+
+
+def load_usage_rows(usage_dir: str, day: date) -> list[dict] | None:
+    """Linhas do livro de uso do dia; None se não houver arquivo do dia. Linha cortada é ignorada."""
+    path = os.path.join(usage_dir, f"{day.isoformat()}.jsonl")
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        print(f"custo: livro de uso ilegível ({type(e).__name__})", file=sys.stderr)
+        raise RoutineError("livro_de_uso_ilegivel") from None
+    rows = []
+    for line in text.splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            rows.append(rec)
+    return rows
+
+
+def load_sessions(db_path: str, session_ids: set[str]) -> dict[str, dict]:
+    """Autor e canal das sessões citadas, pelo state.db aberto só para leitura. Vazio se o banco não abrir."""
+    if not session_ids:
+        return {}
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)
+    except sqlite3.Error:
+        return {}
+    try:
+        ids = sorted(session_ids)
+        out: dict[str, dict] = {}
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            q = f"select id, user_id, display_name from sessions where id in ({','.join('?' * len(chunk))})"
+            for sid, uid, label in con.execute(q, chunk):
+                m = re.search(r"#[\w-]+", label or "")
+                out[sid] = {"user_id": str(uid or ""), "channel": m.group(0) if m else ""}
+        return out
+    except sqlite3.Error as e:
+        print(f"custo: state.db indisponível ({type(e).__name__})", file=sys.stderr)
+        return {}
+    finally:
+        con.close()
+
+
+def discord_name(user_id: str) -> str:
+    """Nome no servidor (apelido) ou no Discord; o fim do ID se a API não responder."""
+    guild = os.environ.get("DISCORD_GUILD_ID", "").strip()
+    try:
+        if guild:
+            m = discord("GET", f"/guilds/{guild}/members/{user_id}")
+            if isinstance(m, dict):
+                u = m.get("user") or {}
+                name = m.get("nick") or u.get("global_name") or u.get("username")
+                if name:
+                    return str(name)
+        u = discord("GET", f"/users/{user_id}")
+        if isinstance(u, dict) and (u.get("global_name") or u.get("username")):
+            return str(u.get("global_name") or u.get("username"))
+    except RoutineError:
+        pass
+    return f"ID …{user_id[-4:]}"
+
+
+def usd(v: float) -> str:
+    return "US$ " + f"{v:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def summarize_cost(rows: list[dict], sessions: dict[str, dict]) -> dict:
+    """Agrupa o dia por pessoa e por tipo. Pessoa: autor da linha, senão o dono da sessão no state.db."""
+    people: dict[str, dict] = {}
+    names: dict[str, str] = {}
+    jobs: list[dict] = []
+    unpriced: dict[str, int] = {}
+    totals = {label: 0.0 for _, label in COST_GROUPS}
+    for r in rows:
+        sid = str(r.get("session_id") or "")
+        uid = str(r.get("user_id") or "") or sessions.get(sid, {}).get("user_id", "")
+        if r.get("user_id") and r.get("user_name"):
+            names[uid] = str(r["user_name"])
+        group = cost_group(str(r.get("kind") or ""))
+        cost = row_cost(r)
+        if cost is None:
+            model = str(r.get("model") or "desconhecido")
+            unpriced[model] = unpriced.get(model, 0) + sum(_n(r, k) for k in ("input", "output", "cache_read", "cache_write", "audio"))
+            cost = 0.0
+        p = people.setdefault(uid, {"total": 0.0, **{label: 0.0 for _, label in COST_GROUPS}, "jobs": 0, "failed": 0})
+        p[group] += cost
+        p["total"] += cost
+        totals[group] += cost
+        if group == "arquivos":
+            p["jobs"] += 1
+            ok = r.get("resultado", "ok") == "ok"
+            p["failed"] += 0 if ok else 1
+            jobs.append({"user_id": uid, "ts": r.get("ts"), "cost": cost, "saidas": r.get("saidas") or [],
+                         "rodadas": _n(r, "rodadas"), "resultado": str(r.get("resultado") or "ok"),
+                         "channel": sessions.get(sid, {}).get("channel", "")})
+    jobs.sort(key=lambda j: j["cost"], reverse=True)
+    return {"people": people, "names": names, "jobs": jobs, "totals": totals, "unpriced": unpriced,
+            "total": sum(totals.values()), "n_jobs": len(jobs)}
+
+
+def _person_parts(p: dict) -> str:
+    parts = []
+    if p["conversa"] >= 0.005:
+        parts.append(f"conversa {usd(p['conversa'])}")
+    if p["jobs"]:
+        avg = p["arquivos"] / p["jobs"]
+        fail = f", {p['failed']} com falha" if p["failed"] else ""
+        parts.append(f"{p['jobs']} arquivo{'s' if p['jobs'] != 1 else ''} {usd(p['arquivos'])}, média {usd(avg)}{fail}")
+    if p["voz"] >= 0.005:
+        parts.append(f"voz {usd(p['voz'])}")
+    if p["auxiliares"] >= 0.005:
+        parts.append(f"auxiliares {usd(p['auxiliares'])}")
+    return " · ".join(parts) or "menos de US$ 0,01"
+
+
+def render_cost(day: date, s: dict, name_of, partial: bool = False) -> list[str]:
+    """Linhas da DM. name_of(user_id) devolve o nome de quem não tem nome no livro."""
+    head = f"**Custo da IA no Discord** · {day.strftime('%d/%m/%Y')}" + (" · parcial" if partial else "")
+    if not s["people"]:
+        return [f"{head}: nenhum uso registrado."]
+    t = s["totals"]
+    summary = [f"conversa {usd(t['conversa'])}"]
+    if s["n_jobs"]:
+        summary.append(f"{s['n_jobs']} arquivo{'s' if s['n_jobs'] != 1 else ''} {usd(t['arquivos'])}")
+    if t["voz"] >= 0.005:
+        summary.append(f"voz {usd(t['voz'])}")
+    if t["auxiliares"] >= 0.005:
+        summary.append(f"auxiliares {usd(t['auxiliares'])}")
+    lines = [f"{head} · estimativa a preço de tabela", f"Total {usd(s['total'])}: " + " · ".join(summary), ""]
+    named = sorted(((uid, p) for uid, p in s["people"].items() if uid), key=lambda x: x[1]["total"], reverse=True)
+    label = {uid: s["names"].get(uid) or name_of(uid) for uid, _ in named}
+    for i, (uid, p) in enumerate(named, 1):
+        lines.append(f"{i}. {label[uid]} — {usd(p['total'])} ({_person_parts(p)})")
+    if "" in s["people"]:
+        lines.append(f"Sem pessoa identificada — {usd(s['people']['']['total'])} ({_person_parts(s['people'][''])})")
+    if s["jobs"]:
+        lines += ["", "**Trabalhos com arquivo mais caros**"]
+        for j in s["jobs"][:COST_TOP_JOBS]:
+            when = datetime.fromtimestamp(float(j["ts"] or 0), TZ).strftime("%H:%M") if j["ts"] else "--:--"
+            names = ", ".join(str(n) for n in j["saidas"][:3]) + (" …" if len(j["saidas"]) > 3 else "")
+            where = f" {j['channel']}" if j["channel"] else ""
+            who = label.get(j["user_id"]) or "sem pessoa"
+            status = "" if j["resultado"] == "ok" else f", falhou ({j['resultado']})"
+            rounds = f", {j['rodadas']} rodada{'s' if j['rodadas'] != 1 else ''}" if j["rodadas"] else ""
+            lines.append(f"- {who}, {when}{where}: {names or 'sem arquivo gerado'} — {usd(j['cost'])}{rounds}{status}")
+    if s["unpriced"]:
+        lines += ["", "Sem preço na tabela (custo não somado): "
+                  + ", ".join(f"{m} ({n:,} tokens)".replace(",", ".") for m, n in s["unpriced"].items())]
+    return lines
+
+
+def chunk_lines(lines: list[str], limit: int = MAX_DM_CHARS) -> list[str]:
+    """Junta as linhas em mensagens de até `limit` caracteres, sem cortar linha (linha maior é cortada)."""
+    out: list[str] = []
+    cur = ""
+    for line in lines:
+        line = line[:limit]
+        if cur and len(cur) + 1 + len(line) > limit:
+            out.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    if cur:
+        out.append(cur)
+    return out
+
+
+def run_cost(day: date, dry_run: bool, only_user: str | None = None, partial: bool = False) -> int:
+    started = time.monotonic()
+    rows = load_usage_rows(HERMES_USAGE_DIR, day)
+    found = rows is not None
+    rows = rows or []
+    missing = {str(r.get("session_id")) for r in rows if not r.get("user_id") and r.get("session_id")}
+    sessions = load_sessions(HERMES_STATE_DB, missing) if missing else {}
+    s = summarize_cost(rows, sessions)
+    lines = render_cost(day, s, discord_name, partial)
+    if not found:
+        lines[0] += " (o livro de uso do dia não existe: confira o plugin do Hermes)"
+    n_people = sum(1 for uid in s["people"] if uid)
+    print(f"custo {day.isoformat()}: {len(rows)} linha(s), {n_people} pessoa(s), {s['n_jobs']} trabalho(s) com arquivo, "
+          f"total {s['total']:.2f} USD" + ("" if found else ", sem livro do dia"))
+    if dry_run:
+        print("\n".join(lines))
+    else:
+        for msg in chunk_lines(lines):
+            send_dm(only_user or env("IMPROVEMENTS_DM_USER_ID"), msg)
+    dest = "por DM" if not dry_run else "(não enviado)"
+    notify([f"**Custo da IA** · {day.strftime('%d/%m/%Y')}: {n_people} pessoa(s), {s['n_jobs']} trabalho(s) com "
+            f"arquivo, relatório {dest}. Concluído em {time.monotonic() - started:.0f} s."])
+    return 0
+
+
+JOBS = ("contexto", "semana", "melhorias", "movimento", "custo")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Rotinas do Prisma: resumo diário dos canais (contexto), lista da próxima semana por DM (semana), melhorias e movimento do projeto no canal (movimento).")
+    parser = argparse.ArgumentParser(description="Rotinas do Prisma: resumo diário dos canais (contexto), lista da próxima semana por DM (semana), melhorias, movimento do projeto no canal (movimento) e custo da IA por pessoa (custo).")
     parser.add_argument("--job", choices=JOBS, default="contexto",
-                        help="contexto (padrão, timer diário), semana (timer de sexta), melhorias (timer diário das 01:00) ou movimento (timers das 08:00)")
-    parser.add_argument("--date", help="AAAA-MM-DD. contexto e melhorias: dia a analisar (padrão: ontem); semana: data de referência (padrão: hoje), a lista é da semana seguinte; movimento: data de referência (padrão: hoje), o período é o dia ou a semana anterior")
-    parser.add_argument("--dry-run", action="store_true", help="contexto: gera os resumos sem gravar; semana, melhorias e movimento: imprime as mensagens sem enviar")
-    parser.add_argument("--only-user", help="semana: envia só para este ID do Discord (teste)")
+                        help="contexto (padrão, timer diário), semana (timer de sexta), melhorias (timer diário das 01:00), movimento (timers das 08:00) ou custo (timer diário das 07:30)")
+    parser.add_argument("--date", help="AAAA-MM-DD. contexto, melhorias e custo: dia a analisar (padrão: ontem); semana: data de referência (padrão: hoje), a lista é da semana seguinte; movimento: data de referência (padrão: hoje), o período é o dia ou a semana anterior")
+    parser.add_argument("--dry-run", action="store_true", help="contexto: gera os resumos sem gravar; semana, melhorias, movimento e custo: imprime as mensagens sem enviar")
+    parser.add_argument("--only-user", help="semana: envia só para este ID do Discord (teste); custo: manda a DM a este ID em vez de Iago")
+    parser.add_argument("--parcial", action="store_true", help="custo: marca o relatório como parcial (dia ainda em curso)")
     parser.add_argument("--period", choices=PERIODS, default="dia", help="movimento: dia (terça a sexta) ou semana (segunda)")
     parser.add_argument("--only-project", help="movimento: só este projeto (UUID), para teste")
     a = parser.parse_args()
@@ -890,6 +1150,13 @@ def main() -> int:
             notify([f"**Lista da semana do Prisma**: interrompida ({e.code})."])
             return 2
     day = date.fromisoformat(a.date) if a.date else datetime.now(TZ).date() - timedelta(days=1)
+    if a.job == "custo":
+        try:
+            return run_cost(day, a.dry_run, a.only_user, a.parcial)
+        except RoutineError as e:
+            print(f"custo interrompido ({e.code})", file=sys.stderr)
+            notify([f"**Custo da IA** · {day.strftime('%d/%m/%Y')}: interrompido ({e.code})."])
+            return 2
     if a.job == "melhorias":
         try:
             return run_improvements(day, a.dry_run)

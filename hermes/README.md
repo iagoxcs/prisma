@@ -179,7 +179,7 @@ O timer roda às **00:30 (America/Sao_Paulo)** e resume o dia anterior inteiro. 
 
 ```bash
 # na máquina local, a partir da raiz do repositório
-tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer prisma-semana.service prisma-semana.timer prisma-movimento-dia.service prisma-movimento-dia.timer prisma-movimento-semana.service prisma-movimento-semana.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-*.service /tmp/pr/prisma-*.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
+tar cf - -C hermes/routine prisma_routine.py prisma-routine.service prisma-routine.timer prisma-semana.service prisma-semana.timer prisma-movimento-dia.service prisma-movimento-dia.timer prisma-movimento-semana.service prisma-movimento-semana.timer prisma-custo.service prisma-custo.timer | ssh iago@187.127.8.245 'mkdir -p /tmp/pr && tar xf - -C /tmp/pr && sudo install -D -m 755 /tmp/pr/prisma_routine.py /opt/prisma-routine/prisma_routine.py && sudo install -m 644 /tmp/pr/prisma-*.service /tmp/pr/prisma-*.timer /etc/systemd/system/ && sudo systemctl daemon-reload && rm -rf /tmp/pr'
 ```
 
 As variáveis ficam em `/etc/prisma-routine.env` (root, 600): `ROUTINE_SECRET`, `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `OPS_CHANNEL_ID` (#prisma-operacao), `DISCORD_GUILD_ID` e `ROUTINE_IGNORE_CHANNELS` (IDs que não geram alerta de canal sem projeto, como #prisma-ia). Ao rotacionar o token do bot ou a chave da Anthropic, atualize também este arquivo. O `ROUTINE_SECRET` precisa ser o mesmo nos Secrets das Edge Functions.
@@ -249,5 +249,23 @@ sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p Dyn
 sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p DynamicUser=yes \
   /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job movimento --period dia --only-project <UUID>
 journalctl -u prisma-movimento-dia.service -n 50
+```
+
+### Custo da IA por pessoa (P42b)
+
+Com `--job custo`, o mesmo script roda todo dia às **07:30 (America/Sao_Paulo)** pelo timer `prisma-custo.timer` e manda a Iago (`IMPROVEMENTS_DM_USER_ID`), por DM, o custo do dia anterior por pessoa. Não usa LLM.
+
+- **Fonte.** O livro de uso que o plugin grava (P42a, `data/prisma/uso/AAAA-MM-DD.jsonl`), aberto só para leitura. A pessoa é o autor da mensagem, gravado em cada linha. Chamada em segundo plano sem autor é atribuída ao dono da sessão no `state.db`; sem sessão conhecida, vai para "Sem pessoa identificada". O nome vem do livro (nome no Discord) ou, se faltar, da API do Discord (apelido no servidor).
+- **Preço.** Tabela `PRICES` no script, em US$ por milhão de tokens: `claude-sonnet-5-5` 2/10 com leitura de cache 0,10; `claude-opus-5-5` 4/20 e 0,20; `claude-haiku-5-5` 0,10/0,50 e 0,01; `gpt-4o-transcribe` 2,50/10 no texto e 6 no áudio. A escrita de cache custa 2× a entrada na conversa (o Hermes grava com validade de 1 h no Discord) e 1,25× no trabalho com arquivo e nas auxiliares (5 min). Modelo fora da tabela aparece no fim da DM com os tokens, sem entrar no total. É uma estimativa: o valor cobrado está no console da Anthropic e da OpenAI. Ao mudar preço ou modelo, atualize a tabela.
+- **DM.** Total do dia por tipo (conversa, arquivos, voz, auxiliares); cada pessoa, da mais cara para a mais barata, com conversa, número de trabalhos com arquivo, custo e média por trabalho e falhas; os 5 trabalhos com arquivo mais caros, com hora, canal, arquivos gerados, rodadas e resultado. Dia sem uso vira uma linha só. Se o arquivo do dia não existir, a DM avisa para conferir o plugin.
+- **`#prisma-operacao`.** Só a contagem de pessoas e de trabalhos, sem valores nem nomes.
+- **Endurecimento.** O mesmo do bot de melhorias: root só com `CAP_DAC_READ_SEARCH` e sistema de arquivos só leitura.
+
+```bash
+sudo systemctl enable --now prisma-custo.timer        # liga o agendamento
+# simulação (imprime a DM, não envia) e o dia em curso, marcado como parcial, por DM:
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p CapabilityBoundingSet=CAP_DAC_READ_SEARCH -p ProtectSystem=strict   -E IMPROVEMENTS_DM_USER_ID=1570233296648937472 /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job custo --date 2026-12-07 --dry-run
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p CapabilityBoundingSet=CAP_DAC_READ_SEARCH -p ProtectSystem=strict   -E IMPROVEMENTS_DM_USER_ID=1570233296648937472 /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job custo --date "$(TZ=America/Sao_Paulo date +%F)" --parcial
+journalctl -u prisma-custo.service -n 50
 ```
 
