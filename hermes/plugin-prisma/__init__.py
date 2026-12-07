@@ -325,6 +325,35 @@ def _start_usage(ctx) -> None:
     atexit.register(_flush_usage)
 
 
+# --- Sem Opus (plugin 0.22.0, 07/12/2026) ------------------------------------------------------------------
+# Decisão de Iago: na DM e nos canais, só o Sonnet 5.5, porque o Opus gastava tokens demais. O config.yaml já
+# usa o Sonnet, mas há dois jeitos de trocar: o /model do admin muda o modelo da sessão, e PRISMA_OFFICE_MODEL
+# muda o da ferramenta de arquivos. A trava fica no plugin. O middleware llm_request do Hermes troca, antes do
+# envio, o modelo de qualquer pedido do agente que iria para um Opus, e o trabalho com arquivo faz o mesmo.
+# As tarefas auxiliares (resumo da conversa, imagem) não passam por middleware: ficam fixadas no config.yaml
+# (auxiliary.*, ver hermes/README.md).
+MODELO_SEM_OPUS = "claude-sonnet-5-5"
+
+
+def _is_opus(model) -> bool:
+    return "opus" in str(model or "").lower()
+
+
+def _on_llm_request(request=None, **_kw):
+    """Middleware llm_request. Devolve o pedido com o Sonnet 5.5 quando o modelo é um Opus; senão, None
+    (pedido intacto). Nunca levanta exceção: a trava não pode derrubar a conversa."""
+    try:
+        if not isinstance(request, dict):
+            return None
+        model = request.get("model")
+        if not isinstance(model, str) or not _is_opus(model):
+            return None
+        print(f"prisma: pedido para {model} enviado ao {MODELO_SEM_OPUS} (sem Opus)", flush=True)
+        return {"request": {**request, "model": MODELO_SEM_OPUS}, "source": "prisma", "reason": "sem_opus"}
+    except Exception:  # noqa: BLE001
+        return None
+
+
 # --- Áudio (Etapa 6) --------------------------------------------------------------------------------------
 # Provedor de transcrição registrado pelo plugin (stt.provider: prisma_stt). Pré-checagem do roteiro:
 # só em DM do Discord e só para autor vinculado a um perfil ativo e interno (whoami no ai-gateway); fora
@@ -1443,6 +1472,9 @@ def trabalhar_arquivo(args: dict, **_kw) -> str:
         return _out({"ok": False, "code": "daily_limit",
                      "error": "Limite diário de trabalhos com arquivo atingido. Tente amanhã ou peça a Iago para ampliar."})
     model = _env("PRISMA_OFFICE_MODEL") or _office.DEFAULT_MODEL
+    if _is_opus(model):  # sem Opus (0.22.0), mesmo que a variável peça
+        print(f"prisma: trabalhar_arquivo: {model} trocado pelo {MODELO_SEM_OPUS} (sem Opus)", flush=True)
+        model = MODELO_SEM_OPUS
     try:
         res = _office.run(_office_client(), task, inputs, content=content, model=model,
                           custom_skills=_office.custom_skill_ids(_env("PRISMA_OFFICE_SKILLS")))
@@ -2263,6 +2295,10 @@ def register(ctx) -> None:
         ctx.register_hook("pre_gateway_dispatch", _on_pre_gateway_dispatch)
     except Exception as e:  # noqa: BLE001 — versão do Hermes sem o hook: só /<skill> no início funciona
         print(f"prisma: hook pre_gateway_dispatch indisponível ({type(e).__name__})", flush=True)
+    try:
+        ctx.register_middleware("llm_request", _on_llm_request)
+    except Exception as e:  # noqa: BLE001 — Hermes sem middleware: a trava fica só no config.yaml
+        print(f"prisma: middleware llm_request indisponível ({type(e).__name__}); sem a trava do Opus", flush=True)
     _start_resume()
     _start_usage(ctx)
     _start_voice_sweep()

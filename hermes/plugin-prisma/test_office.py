@@ -182,6 +182,13 @@ class ToolTests(unittest.TestCase):
         res2, _ = self._call({"tarefa": "x"}, FakeClient([]), env={"PRISMA_OFFICE_DAILY_LIMIT": "1"})
         self.assertEqual(res2["code"], "daily_limit")
 
+    def test_opus_in_env_runs_on_sonnet(self):
+        # Sem Opus (0.22.0): a variável não consegue pôr a ferramenta de volta no Opus.
+        client = FakeClient([_resp("end_turn")])
+        res, _ = self._call({"tarefa": "x"}, client, env={"PRISMA_OFFICE_MODEL": "claude-opus-5-5"})
+        self.assertTrue(res["ok"])
+        self.assertEqual(client.calls[0]["model"], "claude-sonnet-5-5")
+
     def test_not_linked_is_refused_before_the_api(self):
         with mock.patch.object(p, "_linked_check", return_value=json.dumps({"ok": False, "code": "not_linked"})), \
              mock.patch.object(p, "_office_client") as mk:
