@@ -511,6 +511,57 @@ def _on_llm_request(request=None, **_kw):
         return None
 
 
+# --- Reserva das auxiliares (P45, plugin 0.26.0, 07/12/2026) ---------------------------------------------
+# Pedido de Iago: sem créditos no Claude Console, a conversa vai para o gpt-6.1-terra (fallback_providers no
+# config.yaml) e as tarefas auxiliares, para o gpt-6-luna (auxiliary.<tarefa>.fallback_chain). A conversa já
+# troca sozinha. As auxiliares não: ficam fixadas em anthropic (trava do Opus), e o _is_payment_error do
+# agent/auxiliary_client do Hermes 0.23 só reconhece falta de créditos nos códigos 402/403/404/429. A
+# Anthropic responde 400 "Your credit balance is too low", então a auxiliar só falhava, sem tentar a
+# reserva. O plugin amplia essa checagem só para esse 400. O que o Hermes já reconhecia continua igual.
+# _FALLBACK_REASONS guarda a função original numa tupla e também é refeita. As demais checagens procuram
+# a função pelo nome na hora da chamada.
+_CREDITO_400 = ("credit balance is too low",)
+
+
+def _is_credit_400(exc) -> bool:
+    """400 da Anthropic por falta de créditos (invalid_request_error "Your credit balance is too low")."""
+    try:
+        return getattr(exc, "status_code", None) == 400 and any(s in str(exc).lower() for s in _CREDITO_400)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _patch_aux_credit_400(aux=None) -> bool:
+    """Faz as auxiliares tratarem o 400 de créditos como falta de créditos. Idempotente. Nunca levanta
+    exceção: com outra versão do Hermes (nomes internos diferentes), só loga e deixa como está."""
+    try:
+        if aux is None:
+            aux = importlib.import_module("agent.auxiliary_client")
+        orig = getattr(aux, "_is_payment_error", None)
+        reasons = getattr(aux, "_FALLBACK_REASONS", None)
+        if getattr(orig, "_prisma_credit_400", False):
+            return True
+        if not callable(orig) or not isinstance(reasons, tuple):
+            print("prisma: reserva das auxiliares não aplicada (Hermes sem _is_payment_error/_FALLBACK_REASONS)",
+                  flush=True)
+            return False
+
+        def _is_payment_error(exc):
+            return bool(orig(exc)) or _is_credit_400(exc)
+
+        _is_payment_error._prisma_credit_400 = True
+        _is_payment_error.__wrapped__ = orig
+        new_reasons = tuple((_is_payment_error if pred is orig else pred, *rest) for pred, *rest in reasons)
+        aux._is_payment_error = _is_payment_error
+        aux._FALLBACK_REASONS = new_reasons
+        print("prisma: auxiliares tratam o 400 de créditos do Claude como falta de créditos (vão para a reserva)",
+              flush=True)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"prisma: reserva das auxiliares não aplicada ({type(e).__name__})", flush=True)
+        return False
+
+
 # --- Áudio (Etapa 6) --------------------------------------------------------------------------------------
 # Provedor de transcrição registrado pelo plugin (stt.provider: prisma_stt). Pré-checagem do roteiro:
 # só em DM do Discord e só para autor vinculado a um perfil ativo e interno (whoami no ai-gateway); fora
@@ -2855,6 +2906,7 @@ def register(ctx) -> None:
         ctx.register_middleware("llm_request", _on_llm_request)
     except Exception as e:  # noqa: BLE001 — Hermes sem middleware: a trava fica só no config.yaml
         print(f"prisma: middleware llm_request indisponível ({type(e).__name__}); sem a trava do Opus", flush=True)
+    _patch_aux_credit_400()
     _start_resume()
     _start_usage(ctx)
     _start_voice_sweep()
