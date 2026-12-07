@@ -123,5 +123,29 @@ class RegisterTests(unittest.TestCase):
         patch.assert_called_once_with()
 
 
+class ManifestTests(unittest.TestCase):
+    """O Hermes não carrega o plugin se o plugin.yaml não for YAML válido (aconteceu na 0.26.0: aspas duplas
+    dentro da descrição entre aspas duplas)."""
+
+    def test_plugin_yaml_valido(self):
+        texto = Path(__file__).with_name("plugin.yaml").read_text(encoding="utf-8")
+        try:
+            import yaml  # o Hermes tem; fora do contêiner pode faltar
+        except ImportError:
+            yaml = None
+        if yaml is not None:
+            dados = yaml.safe_load(texto)
+            self.assertEqual(dados["name"], "prisma")
+            self.assertIn("P45", dados["description"])
+            return
+        # Sem PyYAML: confere o erro mais provável, aspas duplas soltas num valor entre aspas duplas.
+        for n, linha in enumerate(texto.splitlines(), 1):
+            chave, sep, valor = linha.partition(": ")
+            valor = valor.strip()
+            if sep and not chave.startswith((" ", "-")) and valor.startswith('"'):
+                miolo = valor[1:-1].replace('\\\\', "").replace('\\"', "")
+                self.assertTrue(valor.endswith('"') and '"' not in miolo, f"plugin.yaml linha {n}: aspas duplas soltas")
+
+
 if __name__ == "__main__":
     unittest.main()
