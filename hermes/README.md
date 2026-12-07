@@ -48,6 +48,12 @@ Plugin nativo com as ferramentas do Prisma. Cada uma chama o `ai-gateway` (Supab
 
   Cada linha guarda `session_id`, `user_id` e `user_name` do contexto da sessão, o modelo e os tokens (`input`, `output`, `cache_read`, `cache_write`). Nenhum conteúdo de mensagem entra. Chamada em segundo plano sem autor fica só com o `session_id`, e a rotina resolve a pessoa pelo `state.db`. O limite diário de trabalhos com arquivo passa a contar pelo livro, mais os trabalhos em andamento, e por isso sobrevive a um reinício do contêiner. Até a 0.22.0, o contador ficava em memória e zerava a cada reinício. Arquivos com mais de 90 dias são apagados. Falha de disco só gera a linha `prisma: livro de uso não gravado (<erro>)` no log e não atrapalha o bot. A soma em `ai_usage_daily` continua como antes.
 
+- **Revisões juntas e PDF só quando pedido (P43, plugin 0.24.0, 07/12/2026):** em 07/12/2026, um consultor fez 31 trabalhos com arquivo numa conversa. Cada pedaço de informação que ele mandava virava um .docx e um .pdf novos, sem que ele tivesse pedido PDF. A correção tem quatro partes:
+  1. **SOUL.md.** Enquanto a pessoa manda informações ou ajustes para o mesmo documento, o assistente confirma o que recebeu, diz o que falta e pergunta se há mais. Só chama `prisma_trabalhar_arquivo` quando ela disser que terminou ou pedir para gerar, e gera só os formatos pedidos (PDF só se pedirem).
+  2. **Descrição da ferramenta.** Repete as duas regras.
+  3. **Executor (`SYSTEM` em `office.py`).** Entrega só os formatos da tarefa. O render de conferência (PDF ou imagem das páginas) fica fora de `$OUTPUT_DIR`.
+  4. **Aviso no resultado.** A partir do 3º trabalho da mesma pessoa na mesma sessão em 2 horas, contado pelo livro de uso, o resultado traz `aviso_revisoes`. O aviso pede para juntar os ajustes e explicar isso à pessoa em uma frase.
+
 - O autor vem do contexto da sessão do Hermes (`HERMES_SESSION_USER_ID`), nunca de argumento do LLM (spike S1).
 - Fora do Discord, a ferramenta recusa sem chamar o gateway. Até a 0.9.0 as ferramentas recusavam também fora da DM ("dados de projeto só por DM", 11/11/2026); a DP6 (24/11/2026) liberou os canais.
 - O segredo `HERMES_GATEWAY_SECRET` fica no `.env` do Hermes na VPS e nos Secrets das Edge Functions; nunca no repositório.

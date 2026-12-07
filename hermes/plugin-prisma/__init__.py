@@ -437,6 +437,30 @@ def _ledger_office_jobs(day: str, user_id: str) -> int | None:
     return sum(1 for r in rows if r.get("kind") == "arquivo" and r.get("user_id") == user_id)
 
 
+# P43 (plugin 0.24.0): a partir do 3º trabalho com arquivo da mesma pessoa na mesma conversa em 2 horas, o
+# resultado da ferramenta pede ao assistente para juntar os ajustes antes de gerar de novo.
+OFFICE_REVISION_WINDOW_S = 2 * 3600
+OFFICE_REVISION_WARN_AT = 3
+
+
+def _ledger_recent_jobs(user_id: str, session_id: str, window_s: int = OFFICE_REVISION_WINDOW_S) -> int:
+    """Trabalhos com arquivo da pessoa na janela, na mesma sessão (sem sessão informada, em qualquer uma)."""
+    try:
+        today = _today_brt()
+        yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+        since = time.time() - window_s
+        n = 0
+        for day in (yesterday, today):
+            for r in _ledger_read(day) or []:
+                if (r.get("kind") == "arquivo" and r.get("user_id") == user_id
+                        and (not session_id or r.get("session_id") == session_id)
+                        and float(r.get("ts") or 0) >= since):
+                    n += 1
+        return n
+    except Exception:  # noqa: BLE001 — o aviso é só orientação: na dúvida, não avisa
+        return 0
+
+
 def _ledger_office(job_id: str, started: float, model: str, n_inputs: int, usage: list, rounds: int,
                    outputs: list[str], result: str) -> None:
     """Uma linha por trabalho com arquivo, com os tokens de todas as rodadas (também quando falha)."""
@@ -1632,6 +1656,7 @@ def trabalhar_arquivo(args: dict, **_kw) -> str:
         return _out({"ok": False, "code": "daily_limit",
                      "error": "Limite diário de trabalhos com arquivo atingido. Tente amanhã ou peça a Iago para ampliar."})
     job_id, started = uuid.uuid4().hex[:8], time.monotonic()
+    prior = _ledger_recent_jobs(user_id, _session_who().get("session_id", ""))  # P43
     model = _env("PRISMA_OFFICE_MODEL") or _office.DEFAULT_MODEL
     if _is_opus(model):  # sem Opus (0.22.0), mesmo que a variável peça
         print(f"prisma: trabalhar_arquivo: {model} trocado pelo {MODELO_SEM_OPUS} (sem Opus)", flush=True)
@@ -1654,7 +1679,7 @@ def trabalhar_arquivo(args: dict, **_kw) -> str:
             return _out({"ok": False, "code": "office_error",
                          "error": f"Falha no trabalho com o arquivo ({type(e).__name__}). Tente de novo."})
         usage, rounds, outputs = res.usage, res.rounds, [o.name for o in res.outputs]
-        text, result = _office_deliver(res, inputs, content, user_id)
+        text, result = _office_deliver(res, inputs, content, user_id, prior + 1)
         return text
     except Exception:
         result = result if result != "ok" else "erro_interno"
@@ -1666,7 +1691,8 @@ def trabalhar_arquivo(args: dict, **_kw) -> str:
         _office_release(user_id)
 
 
-def _office_deliver(res, inputs: list[tuple[str, bytes]], content: str, user_id: str) -> tuple[str, str]:
+def _office_deliver(res, inputs: list[tuple[str, bytes]], content: str, user_id: str,
+                    jobs_in_window: int = 1) -> tuple[str, str]:
     """Posta os arquivos gerados na conversa e monta a resposta da ferramenta. Devolve (resposta, resultado)."""
     print(f"prisma: trabalhar_arquivo: {len(inputs)} entrada(s), {len(content)} caractere(s) de conteudo, "
           f"{len(res.outputs)} saída(s), {res.rounds} rodada(s)", flush=True)
@@ -1691,6 +1717,11 @@ def _office_deliver(res, inputs: list[tuple[str, bytes]], content: str, user_id:
     out["instrucao"] = ("Os arquivos já foram enviados nesta conversa; não cole o conteúdo. Para anexar um deles a uma "
                         "tarefa, use prisma_anexar_arquivo com o caminho." if sent else
                         "Nenhum arquivo foi gerado; explique ao usuário com base no resumo.")
+    if jobs_in_window >= OFFICE_REVISION_WARN_AT:
+        out["aviso_revisoes"] = (
+            f"Esta conversa já gerou {jobs_in_window} arquivos nas últimas 2 horas, e cada geração custa como um "
+            "trabalho novo. Antes do próximo, junte os ajustes pendentes e só gere de novo quando a pessoa disser que "
+            "terminou. Diga isso a ela em uma frase: pode mandar todos os ajustes e avisar quando quiser o arquivo.")
     return _out(out), "ok"
 
 
@@ -2333,7 +2364,9 @@ TOOLS += [
         "não vê a conversa): objetivo, estrutura, público, modelo a seguir e nome do arquivo de saída. Texto longo "
         "(tabela de alterações aprovada, roteiro, ata, dados) vai em 'conteudo', até 300 mil caracteres; o documento "
         "a editar vai em 'arquivos' ou 'caminho'. Se o original for PDF, .doc ou imagem, avise o usuário antes: não "
-        "há modelo editável e o arquivo sai novo. Não grava nada no Prisma. Create or edit pptx docx xlsx pdf, presentation, slides, spreadsheet formulas, chart, "
+        "há modelo editável e o arquivo sai novo. Cada chamada é um trabalho novo e caro: com revisões, junte todos os "
+        "ajustes da pessoa e chame uma vez só, quando ela disser que terminou ou pedir para gerar. Peça ao executor só "
+        "os formatos pedidos (PDF só se a pessoa pedir). Não grava nada no Prisma. Create or edit pptx docx xlsx pdf, presentation, slides, spreadsheet formulas, chart, "
         "convert, editar arquivo, apresentação, planilha, gráfico, converter." + _NOTE,
         {"tarefa": {"type": "string", "description": "Só as instruções para o executor, completas e autossuficientes "
                                                     "(até 8 mil caracteres). O texto longo vai em conteudo."},

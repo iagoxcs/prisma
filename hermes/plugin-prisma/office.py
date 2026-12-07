@@ -56,6 +56,8 @@ Regras:
 - Textos em português do Brasil, registro profissional e conciso.
 - Não invente dados, números, nomes, datas ou citações legais. Lacuna fica marcada como [A DEFINIR].
 - Antes de terminar, abra o arquivo gerado e confira o conteúdo (e o visual, se houver como renderizar).
+- Entregue só os formatos que a tarefa pede: se ela pede .docx, não gere também .pdf. O que você renderizar só
+  para conferir (PDF ou imagem das páginas) fica fora de $OUTPUT_DIR.
 - Entrega: copie cada arquivo final para "$OUTPUT_DIR" no MESMO comando que o finaliza e liste com
   ls "$OUTPUT_DIR". Só o que estiver em $OUTPUT_DIR chega ao consultor (cada comando tem um $OUTPUT_DIR novo e
   vazio). Copie cada arquivo uma vez só, com nome claro (cliente, tipo, revisão), no máximo 10 arquivos.
