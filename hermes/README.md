@@ -40,6 +40,14 @@ Plugin nativo com as ferramentas do Prisma. Cada uma chama o `ai-gateway` (Supab
 
   Para conferir, procure `claude-opus` em `ai_usage_daily`. Não deve haver linha nova depois de 07/12/2026.
 
+- **Livro de uso por pessoa (P42a, plugin 0.23.0, 07/12/2026):** decisão de Iago em 07/12/2026: o custo por pessoa fica só na VPS, e o Supabase continua sem usuário (DP3). O plugin acrescenta uma linha JSON por evento em `data/prisma/uso/AAAA-MM-DD.jsonl` (dia de Brasília; pasta 0700 e arquivo 0600, dono uid 10000). Há quatro tipos de linha:
+  1. **`conversa`:** cada chamada do agente, pelo hook `post_api_request`.
+  2. **`auxiliar:<tarefa>`:** cada chamada auxiliar, como título ou compressão, pelo hook `post_auxiliary_call`.
+  3. **`arquivo`:** um por trabalho de `prisma_trabalhar_arquivo`, com `job_id`, rodadas, segundos, nomes dos arquivos gerados e resultado. Quando o trabalho falha, a linha leva os tokens já gastos.
+  4. **`voz`:** cada transcrição. Os tokens de áudio vão em `audio`, separados de `input`.
+
+  Cada linha guarda `session_id`, `user_id` e `user_name` do contexto da sessão, o modelo e os tokens (`input`, `output`, `cache_read`, `cache_write`). Nenhum conteúdo de mensagem entra. Chamada em segundo plano sem autor fica só com o `session_id`, e a rotina resolve a pessoa pelo `state.db`. O limite diário de trabalhos com arquivo passa a contar pelo livro, mais os trabalhos em andamento, e por isso sobrevive a um reinício do contêiner. Até a 0.22.0, o contador ficava em memória e zerava a cada reinício. Arquivos com mais de 90 dias são apagados. Falha de disco só gera a linha `prisma: livro de uso não gravado (<erro>)` no log e não atrapalha o bot. A soma em `ai_usage_daily` continua como antes.
+
 - O autor vem do contexto da sessão do Hermes (`HERMES_SESSION_USER_ID`), nunca de argumento do LLM (spike S1).
 - Fora do Discord, a ferramenta recusa sem chamar o gateway. Até a 0.9.0 as ferramentas recusavam também fora da DM ("dados de projeto só por DM", 11/11/2026); a DP6 (24/11/2026) liberou os canais.
 - O segredo `HERMES_GATEWAY_SECRET` fica no `.env` do Hermes na VPS e nos Secrets das Edge Functions; nunca no repositório.

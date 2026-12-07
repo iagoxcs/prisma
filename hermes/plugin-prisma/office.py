@@ -269,6 +269,13 @@ def run(client, task: str, inputs: list[tuple[str, bytes]], *, content: str | No
             by_name[name] = Output(name, data, guess_mime(name))  # mesmo nome: vale a última versão
         result.outputs = list(by_name.values())[:MAX_OUTPUTS]
         return result
+    except Exception as e:
+        # P42a: os tokens já gastos acompanham a falha, para o livro de uso.
+        try:
+            e.office_usage, e.office_rounds = result.usage, result.rounds
+        except Exception:  # noqa: BLE001 — exceção que não aceita atributo
+            pass
+        raise
     finally:
         for fid in uploaded + produced:
             try:
