@@ -1,0 +1,10 @@
+[Unit]
+Description=Prisma: custo da IA por pessoa às 07:30 (America/Sao_Paulo), com o dia anterior
+
+[Timer]
+OnCalendar=*-*-* 07:30:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target
