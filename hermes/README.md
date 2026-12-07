@@ -53,6 +53,15 @@ Plugin nativo com as ferramentas do Prisma. Cada uma chama o `ai-gateway` (Supab
   2. **Descrição da ferramenta.** Repete as duas regras.
   3. **Executor (`SYSTEM` em `office.py`).** Entrega só os formatos da tarefa. O render de conferência (PDF ou imagem das páginas) fica fora de `$OUTPUT_DIR`.
   4. **Aviso no resultado.** A partir do 3º trabalho da mesma pessoa na mesma sessão em 2 horas, contado pelo livro de uso, o resultado traz `aviso_revisoes`. O aviso pede para juntar os ajustes e explicar isso à pessoa em uma frase.
+- **Conversa nova depois de 1 hora parada (P44, plugin 0.25.0, 07/12/2026):** pedido de Iago. Cada mensagem manda ao modelo o histórico inteiro da conversa. Dentro de 1 hora, esse histórico sai do cache a 10% do preço da entrada. Depois de 1 hora parada, o cache expira e o histórico todo é gravado de novo pelo dobro do preço da entrada: um "tá aí?" numa DM de 53 mil tokens custou US$ 0,21. O Hermes 0.23 só reinicia a conversa com `/new`; o reinício por tempo saiu do núcleo, e o catálogo indica um plugin da comunidade (`hermes-session-reset-policy`), que não instalamos. A correção:
+  1. **Reinício.** O hook `pre_gateway_dispatch` do plugin olha o `updated_at` da conversa no Hermes, que anda com a mensagem da pessoa e com o fim da resposta. Se passou de 1 hora, a mensagem abre uma conversa nova pelo mesmo caminho do `/new` (`_handle_reset_command`) e o chat recebe o aviso "Começando uma conversa nova…". Isso vale para a DM e para os tópicos dos canais. Não reinicia:
+     - durante uma resposta;
+     - em comandos do Hermes (`/model`, `/new`…); uma `/<skill>` conta como mensagem comum;
+     - para quem não pode falar com o bot;
+     - fora do Discord.
+     `PRISMA_IDLE_RESET_MINUTES` no `data/.env` muda o tempo (padrão 60; 0 desliga) e vale sem reiniciar o contêiner.
+  2. **Histórico só sob pedido.** `prisma_buscar_conversas` procura no `state.db`, só leitura. Cobre as conversas da própria pessoa com o bot (pelo `user_id` do Discord, vindo do contexto da sessão) e as do mesmo chat, até 90 dias. Deixa de fora a conversa atual e os resultados de ferramentas, e devolve no máximo 8 mil caracteres. Sem consulta, traz o fim da conversa anterior do mesmo chat. A busca nativa do Hermes (`session_search`) fica desligada no Discord, porque olha as conversas de todo o perfil, inclusive as DMs de outras pessoas.
+  3. **SOUL.md.** O assistente responde só com o que está na conversa. Busca o que veio antes apenas quando a pessoa pede ou quando a mensagem depende disso: conversas com `prisma_buscar_conversas`, projeto, tarefas e atas com as ferramentas do Prisma, e canal com `prisma_ler_canal`. Na dúvida, pergunta.
 
 - O autor vem do contexto da sessão do Hermes (`HERMES_SESSION_USER_ID`), nunca de argumento do LLM (spike S1).
 - Fora do Discord, a ferramenta recusa sem chamar o gateway. Até a 0.9.0 as ferramentas recusavam também fora da DM ("dados de projeto só por DM", 11/11/2026); a DP6 (24/11/2026) liberou os canais.

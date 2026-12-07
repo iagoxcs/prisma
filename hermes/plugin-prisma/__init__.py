@@ -31,12 +31,17 @@ Regras (docs/ARQUITETURA.md):
 """
 from __future__ import annotations
 
+import asyncio
 import base64
+import copy
+import dataclasses
 import hashlib
 import importlib.util
+import inspect
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -2081,6 +2086,177 @@ def _missing_args(tool: str, args: dict) -> str | None:
     return None
 
 
+# --- Conversas anteriores só quando pedirem (P44) ----------------------------------------------------------------
+# Depois de 1 hora parada a conversa recomeça do zero. O que veio antes fica no state.db do Hermes e só volta ao
+# contexto por esta busca, quando a pessoa pede. A busca cobre só as conversas da própria pessoa com o bot (pelo
+# user_id do Discord) e o histórico do mesmo chat; nunca a DM de outra pessoa. A busca nativa do Hermes
+# (session_search) olha todas as conversas do perfil, por isso fica desligada no Discord.
+
+HISTORY_DEFAULT_DAYS = 30
+HISTORY_MAX_DAYS = 90
+HISTORY_MAX_SESSIONS = 300
+HISTORY_MAX_HITS = 8
+HISTORY_TAIL_MESSAGES = 12
+HISTORY_MESSAGE_CHARS = 800
+HISTORY_SNIPPET_BEFORE = 200
+HISTORY_SNIPPET_AFTER = 400
+HISTORY_MAX_CHARS = 8000
+HISTORY_MAX_WORDS = 6
+
+
+def _history_scope() -> dict:
+    """Quem pergunta e de onde, pelo contexto da sessão do Hermes (nunca pelo LLM)."""
+    from gateway.session_context import get_session_env as g
+    return {"platform": str(g("HERMES_SESSION_PLATFORM", "") or "").lower(),
+            "user_id": _snowflake_id(str(g("HERMES_SESSION_USER_ID", "") or "")) or "",
+            "chat_id": _snowflake_id(str(g("HERMES_SESSION_CHAT_ID", "") or "")) or "",
+            "session_id": str(g("HERMES_SESSION_ID", "") or "")}
+
+
+def _state_db_path() -> Path | None:
+    home = os.environ.get("HERMES_HOME", "").strip()
+    path = Path(home) / "state.db" if home else None
+    return path if path is not None and path.is_file() else None
+
+
+def _fold(text: str) -> str:
+    s = unicodedata.normalize("NFD", (text or "").lower())
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
+
+
+def _history_text(content) -> str:
+    """Texto de uma mensagem gravada (texto puro ou lista de blocos)."""
+    if not isinstance(content, str):
+        return ""
+    s = content.strip()
+    if s.startswith("[") and s.endswith("]"):
+        try:
+            blocks = json.loads(s)
+        except ValueError:
+            return s
+        if isinstance(blocks, list):
+            parts = [b.get("text", "") for b in blocks if isinstance(b, dict) and isinstance(b.get("text"), str)]
+            return "\n".join(p for p in parts if p).strip()
+    return s
+
+
+def _history_place(display_name: str | None, chat_type: str | None) -> str:
+    if (chat_type or "").lower() in DM_CHAT_TYPES:
+        return "DM"
+    parts = [p.strip() for p in (display_name or "").split(" / ") if p.strip()]
+    return " / ".join(parts[1:]) if len(parts) > 1 else (parts[0] if parts else "canal")
+
+
+def _history_when(ts) -> str:
+    try:
+        return datetime.fromtimestamp(float(ts), BRT).strftime("%d/%m %H:%M")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+def _history_load(db: Path, scope: dict, since_ts: float) -> tuple[list[dict], list[dict]]:
+    """(conversas, mensagens) da pessoa e deste chat desde since_ts, sem a conversa atual; mais recentes primeiro."""
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=3)
+    try:
+        con.row_factory = sqlite3.Row
+        sessions = [dict(r) for r in con.execute(
+            "select id, chat_id, chat_type, display_name, started_at from sessions "
+            "where source = 'discord' and (user_id = ? or chat_id = ?) and id != ? and started_at >= ? "
+            "order by started_at desc limit ?",
+            (scope["user_id"], scope["chat_id"] or "-", scope["session_id"] or "-", since_ts, HISTORY_MAX_SESSIONS))]
+        messages: list[dict] = []
+        ids = [s["id"] for s in sessions]
+        for i in range(0, len(ids), 200):
+            chunk = ids[i:i + 200]
+            messages += [dict(r) for r in con.execute(
+                "select session_id, role, content, timestamp from messages where session_id in (%s) "
+                "and role in ('user', 'assistant') and content is not null and content != '' "
+                "order by timestamp desc" % ",".join("?" * len(chunk)), chunk)]
+    finally:
+        con.close()
+    messages.sort(key=lambda m: float(m.get("timestamp") or 0), reverse=True)
+    return sessions, messages
+
+
+def _history_item(m: dict, sessions: dict, text: str) -> dict:
+    s = sessions.get(m["session_id"], {})
+    return {"quando": _history_when(m.get("timestamp")), "onde": _history_place(s.get("display_name"), s.get("chat_type")),
+            "quem": "pessoa" if m["role"] == "user" else "bot", "texto": text}
+
+
+def _history_cap(items: list[dict]) -> tuple[list[dict], bool]:
+    out, used = [], 0
+    for item in items:
+        used += len(item["texto"]) + 40
+        if used > HISTORY_MAX_CHARS and out:
+            return out, True
+        out.append(item)
+    return out, False
+
+
+def _history_snippet(text: str, folded: str, word: str) -> str:
+    i = folded.find(word)
+    start, end = max(0, i - HISTORY_SNIPPET_BEFORE), min(len(text), i + len(word) + HISTORY_SNIPPET_AFTER)
+    return ("…" if start else "") + text[start:end].strip() + ("…" if end < len(text) else "")
+
+
+def buscar_conversas(args: dict, **_kw) -> str:
+    try:
+        scope = _history_scope()
+    except Exception:  # noqa: BLE001 — fora do gateway não há sessão
+        scope = {"platform": "", "user_id": "", "chat_id": "", "session_id": ""}
+    if scope["platform"] != "discord" or not scope["user_id"]:
+        return _out({"ok": False, "code": "only_discord", "error": MSG_ONLY_DISCORD})
+    db = _state_db_path()
+    if db is None:
+        return _out({"ok": False, "code": "no_history", "error": "O histórico de conversas não está disponível agora."})
+    try:
+        dias = int(args.get("dias") or HISTORY_DEFAULT_DAYS)
+    except (TypeError, ValueError):
+        dias = HISTORY_DEFAULT_DAYS
+    dias = max(1, min(HISTORY_MAX_DAYS, dias))
+    consulta = _str(args, "consulta") or ""
+    try:
+        sessions, messages = _history_load(db, scope, time.time() - dias * 86400)
+    except sqlite3.Error as e:
+        print(f"prisma: buscar_conversas: state.db ilegível ({type(e).__name__})", flush=True)
+        return _out({"ok": False, "code": "no_history", "error": "Não consegui ler o histórico de conversas agora."})
+    by_id = {s["id"]: s for s in sessions}
+    if not consulta:
+        with_text = {m["session_id"] for m in messages if _history_text(m.get("content"))}
+        talked = [s for s in sessions if s["id"] in with_text]  # um /new sem mensagens não conta como conversa
+        same_chat = [s for s in talked if scope["chat_id"] and s.get("chat_id") == scope["chat_id"]]
+        target = (same_chat or talked or [None])[0]
+        if target is None:
+            return _out({"ok": True, "conversa_anterior": None,
+                         "observacao": f"Não há conversa anterior desta pessoa nos últimos {dias} dias."})
+        tail = [m for m in messages if m["session_id"] == target["id"]][:HISTORY_TAIL_MESSAGES]
+        items = [_history_item(m, by_id, t[:HISTORY_MESSAGE_CHARS] + ("…" if len(t) > HISTORY_MESSAGE_CHARS else ""))
+                 for m in reversed(tail) if (t := _history_text(m.get("content")))]
+        items, cut = _history_cap(items[::-1])
+        return _out({"ok": True, "conversa_anterior": {
+            "inicio": _history_when(target.get("started_at")),
+            "onde": _history_place(target.get("display_name"), target.get("chat_type")),
+            "mensagens": items[::-1], "cortado": cut}})
+    words = list(dict.fromkeys(w for w in re.findall(r"\w{3,}", _fold(consulta))))[:HISTORY_MAX_WORDS]
+    if not words:
+        return _out({"ok": False, "code": "invalid_args", "error": "Informe em consulta ao menos uma palavra com 3 letras."})
+    hits = []
+    for m in messages:
+        text = _history_text(m.get("content"))
+        folded = _fold(text)
+        found = [w for w in words if w in folded]
+        if found:
+            hits.append((len(found), float(m.get("timestamp") or 0), m, text, folded, found[0]))
+    hits.sort(key=lambda h: (-h[0], -h[1]))
+    items = [_history_item(m, by_id, _history_snippet(text, folded, w)) for _, _, m, text, folded, w in hits[:HISTORY_MAX_HITS]]
+    items, cut = _history_cap(items)
+    result = {"ok": True, "consulta": consulta, "dias": dias, "resultados": items, "cortado": cut}
+    if not items:
+        result["observacao"] = f"Nada encontrado nas conversas desta pessoa nos últimos {dias} dias."
+    return _out(result)
+
+
 def _guarded(tool: str, handler):
     def run(args=None, **kw):
         if err := _missing_args(tool, args if isinstance(args, dict) else {}):
@@ -2395,6 +2571,18 @@ TOOLS += [
         {"desde": {**_DATE, "description": "Primeiro dia do período, AAAA-MM-DD (horário de Brasília)."},
          "ate": {**_DATE, "description": "Último dia do período, AAAA-MM-DD (opcional; padrão: hoje)."}},
         ["desde"])),
+    ("prisma_buscar_conversas", buscar_conversas, "🔎", _schema(
+        "prisma_buscar_conversas",
+        "Procura nas conversas anteriores da própria pessoa com o bot (a DM dela e os tópicos em que ela falou com o "
+        "bot) e no histórico deste mesmo chat, nos últimos dias. A conversa recomeça do zero depois de 1 hora parada; "
+        "use esta busca só quando a pessoa pedir para retomar, lembrar ou procurar algo já conversado ('como "
+        "combinamos', 'continua de onde paramos', 'o que te mandei ontem') ou quando a mensagem depender de algo que "
+        "não está nesta conversa. Sem consulta, devolve o fim da conversa anterior deste chat. Nunca mostra conversas "
+        "de outras pessoas. Search past conversations, histórico, conversa anterior, retomar." + _NOTE,
+        {"consulta": {"type": "string", "description": "Palavras a procurar (opcional; sem ela, vem o fim da "
+                                                       "conversa anterior)."},
+         "dias": {"type": "integer", "minimum": 1, "maximum": HISTORY_MAX_DAYS,
+                  "description": f"Quantos dias para trás (padrão {HISTORY_DEFAULT_DAYS})."}})),
     ("prisma_ler_anexo_canal", ler_anexo_canal, "📥", _schema(
         "prisma_ler_anexo_canal",
         "Lê um arquivo postado no canal da conversa sem chamar o bot (ex.: 'leia o POP que a Rúbia mandou ontem'). "
@@ -2486,6 +2674,159 @@ def _skill_rewrite(event, known_fn=_known_skill_commands):
     return names, " ".join("/" + n for n in names) + " " + text
 
 
+# --- Conversa nova depois de 1 hora parada (P44) ------------------------------------------------------------------
+# O Hermes 0.23 só reinicia a conversa com /new. Cada mensagem manda ao modelo o histórico inteiro da conversa:
+# dentro de 1 hora ele sai do cache a 10% do preço, mas depois de 1 hora parado o cache expira e tudo é gravado de
+# novo a 2x. Na primeira mensagem depois desse tempo, a conversa recomeça pelo mesmo caminho do /new e o bot avisa
+# no chat. O que veio antes só volta se a pessoa pedir (prisma_buscar_conversas). PRISMA_IDLE_RESET_MINUTES=0 desliga.
+
+IDLE_RESET_DEFAULT_MIN = 60
+IDLE_NOTICE_TIMEOUT_S = 5
+
+
+def _idle_reset_minutes() -> int:
+    raw = _env("PRISMA_IDLE_RESET_MINUTES")
+    if not raw:
+        return IDLE_RESET_DEFAULT_MIN
+    try:
+        return max(0, int(float(raw)))
+    except ValueError:
+        return IDLE_RESET_DEFAULT_MIN
+
+
+def _idle_label(minutes: int) -> str:
+    if minutes % 60 == 0:
+        hours = minutes // 60
+        return "1 hora" if hours == 1 else f"{hours} horas"
+    return f"{minutes} minutos"
+
+
+def _idle_notice_text(minutes: int) -> str:
+    return (f"Começando uma conversa nova: a anterior ficou parada por mais de {_idle_label(minutes)}. "
+            "Não releio o que veio antes; se precisar de algo dela, é só pedir que eu procuro.")
+
+
+def _idle_seconds(entry, now: datetime | None = None) -> float | None:
+    """Segundos desde a última atividade da conversa: o updated_at do Hermes, que anda com a mensagem da pessoa e com
+    o fim da resposta do bot (tarefas internas não mexem nele). None quando não dá para saber."""
+    last = getattr(entry, "updated_at", None)
+    if not isinstance(last, datetime):
+        return None
+    if now is None:
+        now = datetime.now(last.tzinfo) if last.tzinfo else datetime.now()
+    try:
+        return (now - last).total_seconds()
+    except TypeError:
+        return None
+
+
+def _session_entry(store, key: str):
+    lookup = getattr(store, "lookup_by_session_key", None)
+    if callable(lookup):
+        return lookup(key)
+    entries = getattr(store, "_entries", None)
+    return entries.get(key) if isinstance(entries, dict) else None
+
+
+def _is_skill_command(command: str, known_fn) -> bool:
+    try:
+        return str(command).lower() in known_fn()
+    except Exception:  # noqa: BLE001 — sem a lista de skills, trata como comando do Hermes
+        return False
+
+
+def _idle_candidate(event, gateway, store, minutes: int, known_fn):
+    """(chave, entrada, segundos parada) quando a mensagem deve abrir uma conversa nova; senão None."""
+    if not minutes or event is None or gateway is None or store is None:
+        return None
+    if getattr(event, "internal", False) or not getattr(event, "allow_gateway_control", True):
+        return None
+    source = getattr(event, "source", None)
+    if getattr(getattr(source, "platform", None), "value", None) != "discord":
+        return None
+    try:
+        command = event.get_command()
+    except Exception:  # noqa: BLE001
+        command = None
+    if command and not _is_skill_command(command, known_fn):
+        return None  # /new, /model, /stop…: o Hermes cuida; /<skill> conta como mensagem comum
+    authorized = getattr(gateway, "_is_user_authorized_for_source", None)
+    if not callable(authorized) or not authorized(source):
+        return None  # o hook roda antes da autorização: quem não pode falar com o bot não mexe na conversa
+    key_fn = getattr(gateway, "_session_key_for_source", None)
+    key = key_fn(source) if callable(key_fn) else None
+    entry = _session_entry(store, key) if key else None
+    if entry is None or getattr(entry, "active_turn_token", None):
+        return None  # primeira conversa do chat, ou o bot ainda está respondendo: nunca corta um turno
+    idle = _idle_seconds(entry)
+    if idle is None or idle < minutes * 60:
+        return None
+    return key, entry, idle
+
+
+def _without_text(event):
+    try:
+        return dataclasses.replace(event, text="")
+    except TypeError:
+        clone = copy.copy(event)
+        clone.text = ""
+        return clone
+
+
+async def _idle_notice(gateway, event, minutes: int) -> None:
+    try:
+        source = event.source
+        adapter_fn = getattr(gateway, "_adapter_for_source", None)
+        adapter = adapter_fn(source) if callable(adapter_fn) else None
+        if adapter is None:
+            return
+        meta_fn = getattr(gateway, "_thread_metadata_for_source", None)
+        metadata = meta_fn(source) if callable(meta_fn) else None
+        await asyncio.wait_for(adapter.send(source.chat_id, _idle_notice_text(minutes), metadata=metadata),
+                               timeout=IDLE_NOTICE_TIMEOUT_S)
+    except Exception as e:  # noqa: BLE001 — o aviso nunca segura a mensagem
+        print(f"prisma: conversa nova: aviso não enviado ({type(e).__name__})", flush=True)
+
+
+async def _idle_reset(event, gateway, store, known_fn=None) -> bool:
+    """Abre uma conversa nova quando a anterior ficou parada além do limite; True quando abriu."""
+    minutes = _idle_reset_minutes()
+    try:
+        found = _idle_candidate(event, gateway, store, minutes, known_fn or _known_skill_commands)
+    except Exception as e:  # noqa: BLE001
+        print(f"prisma: conversa nova: checagem falhou ({type(e).__name__})", flush=True)
+        return False
+    if not found:
+        return False
+    key, entry, idle = found
+    funnel = getattr(gateway, "_handle_reset_command", None)
+    if not callable(funnel):
+        print("prisma: conversa nova: Hermes sem _handle_reset_command; conversa mantida", flush=True)
+        return False
+    old_sid = getattr(entry, "session_id", None)
+    try:
+        out = funnel(_without_text(event))  # o mesmo caminho do /new: limpa o agente, o escopo e os hooks
+        if inspect.isawaitable(out):
+            await out
+    except Exception as e:  # noqa: BLE001 — se a troca aconteceu antes do erro, segue com a conversa nova
+        print(f"prisma: conversa nova: reinício falhou ({type(e).__name__})", flush=True)
+    new_entry = _session_entry(store, key)
+    if new_entry is None or getattr(new_entry, "session_id", None) == old_sid:
+        return False
+    print(f"prisma: conversa nova depois de {int(idle // 60)} min parada", flush=True)
+    await _idle_notice(gateway, event, minutes)
+    return True
+
+
+async def _on_gateway_dispatch(event=None, gateway=None, session_store=None, **kw):
+    """pre_gateway_dispatch: primeiro a conversa nova depois de 1 hora parada, depois a skill citada na mensagem."""
+    try:
+        await _idle_reset(event, gateway, session_store)
+    except Exception as e:  # noqa: BLE001 — o hook nunca pode travar a mensagem
+        print(f"prisma: conversa nova falhou ({type(e).__name__})", flush=True)
+    return _on_pre_gateway_dispatch(event=event, gateway=gateway, **kw)
+
+
 def _on_pre_gateway_dispatch(event=None, **_kw):
     try:
         result = _skill_rewrite(event)
@@ -2507,7 +2848,7 @@ def register(ctx) -> None:
         ctx.register_tool(name=name, toolset="prisma", schema=schema, handler=handler, emoji=emoji)
     ctx.register_transcription_provider(_transcription_provider())
     try:
-        ctx.register_hook("pre_gateway_dispatch", _on_pre_gateway_dispatch)
+        ctx.register_hook("pre_gateway_dispatch", _on_gateway_dispatch)
     except Exception as e:  # noqa: BLE001 — versão do Hermes sem o hook: só /<skill> no início funciona
         print(f"prisma: hook pre_gateway_dispatch indisponível ({type(e).__name__})", flush=True)
     try:
