@@ -19,6 +19,7 @@ import {
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CalendarDays, GripVertical, ListChecks, Plus, X } from "lucide-react";
+import { LinkedText, TextLinks } from "@/components/linked-text";
 import { BodyPortal, boardCollision, ColumnTitle, columnClass, EmptyColumn, noShift, placeInColumn } from "@/components/project/kanban";
 import { columnOrder } from "@/lib/board";
 import { Button } from "@/components/ui/button";
@@ -550,7 +551,9 @@ function EditDialog({ task, onClose, onChanged }: { task: PersonalTask; onClose:
                       checked={it.done}
                       onChange={() => setItems(items.map((x) => (x.id === it.id ? { ...x, done: !x.done } : x)))}
                     />
-                    <span className={cn("min-w-0 flex-1 break-words", it.done && "text-muted-foreground line-through")}>{it.text}</span>
+                    <span className={cn("min-w-0 flex-1 wrap-anywhere", it.done && "text-muted-foreground line-through")}>
+                      <LinkedText text={it.text} />
+                    </span>
                     <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remover item: ${it.text}`} onClick={() => setItems(items.filter((x) => x.id !== it.id))}>
                       <X strokeWidth={1.75} aria-hidden />
                     </Button>
@@ -581,6 +584,7 @@ function EditDialog({ task, onClose, onChanged }: { task: PersonalTask; onClose:
             <span className="text-muted-foreground">Observações</span>
             <textarea className={cn(TEXTAREA_CLASS, "min-h-24")} maxLength={MAX_NOTES} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>
+          <TextLinks text={notes} className="-mt-2" />
           {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
           <SaveStatus state={autosave.state} error={autosave.error} invalidText="Informe o título para salvar." />
           <div className="flex flex-wrap items-center gap-2">

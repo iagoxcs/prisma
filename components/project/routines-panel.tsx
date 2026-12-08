@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { ChevronDown, Pause, Play, Plus, Repeat, Trash2 } from "lucide-react";
+import { TextLinks } from "@/components/linked-text";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorState } from "@/components/ui/error-state";
@@ -234,6 +235,7 @@ function RoutineFields({
         <span className={FIELD}>Descrição</span>
         <textarea rows={3} className={TEXTAREA_CLASS} value={form.description} onChange={(e) => set("description", e.target.value)} />
       </label>
+      <TextLinks text={form.description} />
       <label className="block space-y-1.5">
         <span className={FIELD}>Checklist de cada tarefa</span>
         <textarea

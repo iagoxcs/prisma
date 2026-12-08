@@ -68,7 +68,7 @@ export default function NotificacoesPage() {
           <li key={n.id} className="surface-card flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-2 pl-4 text-sm">
             <span className={cn("size-2 shrink-0 rounded-full", !n.read && (n.type === "overdue" ? "bg-warning" : "bg-brand-mid"))} />
             <button type="button" onClick={() => open(n)} className="min-h-11 min-w-0 flex-1 py-1 text-left">
-              <span className={n.read ? "text-muted-foreground" : "font-medium"}>{n.message}</span>
+              <span className={cn("wrap-anywhere", n.read ? "text-muted-foreground" : "font-medium")}>{n.message}</span>
               <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                 <span className={cn(n.type === "overdue" && "font-medium text-warning")}>{TYPE_LABEL[n.type]}</span>
                 <span className="num">{formatWhen(n.created_at)}</span>
