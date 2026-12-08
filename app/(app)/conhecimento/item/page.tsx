@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { LinkedText } from "@/components/linked-text";
 import { MarkdownView } from "@/components/markdown-view";
 import { ArrowLeft, Download, Pencil } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
@@ -123,7 +124,11 @@ function ItemDetalhe() {
                 ))}
               </ul>
             )}
-            {i.summary && <p className="text-[0.9375rem] text-muted-foreground">{i.summary}</p>}
+            {i.summary && (
+              <p className="text-[0.9375rem] wrap-anywhere text-muted-foreground">
+                <LinkedText text={i.summary} />
+              </p>
+            )}
           </header>
           {i.kind === "modelo" && <ModelTemplate item={i} />}
           {i.body ? (

@@ -117,8 +117,8 @@ export function NotificationBell() {
               <li key={n.id}>
                 <button type="button" onClick={() => openNotification(n)} className="flex w-full gap-2.5 px-4 py-3 text-left text-sm hover:bg-accent">
                   <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", !n.read && (n.type === "overdue" ? "bg-warning" : "bg-brand-mid"))} />
-                  <span>
-                    <span className={n.read ? "text-muted-foreground" : "font-medium"}>{n.message}</span>
+                  <span className="min-w-0">
+                    <span className={cn("wrap-anywhere", n.read ? "text-muted-foreground" : "font-medium")}>{n.message}</span>
                     <span className="num block text-xs text-muted-foreground">{formatWhen(n.created_at)}</span>
                   </span>
                 </button>

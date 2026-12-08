@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FileUp, Plus } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { LinkedText } from "@/components/linked-text";
 import { Pagination } from "@/components/pagination";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -236,9 +237,9 @@ function EntryCard({ entry: e, canChange, onEdit, onDelete }: { entry: Entry; ca
         </div>
       </div>
       {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
-      {/* Texto puro: nunca interpretado como HTML ou Markdown. */}
-      <div id={bodyId} hidden={!open} className="max-h-96 overflow-y-auto rounded-md bg-muted p-3 whitespace-pre-wrap" tabIndex={0}>
-        {body}
+      {/* Texto puro: nunca interpretado como HTML ou Markdown; só os links http(s) ficam clicáveis. */}
+      <div id={bodyId} hidden={!open} className="max-h-96 overflow-y-auto rounded-md bg-muted p-3 whitespace-pre-wrap wrap-anywhere" tabIndex={0}>
+        <LinkedText text={body ?? ""} />
       </div>
     </li>
   );
