@@ -1,7 +1,7 @@
 ---
 name: abertura-encerramento-auditoria
 description: "Apresentações (.pptx) das reuniões de abertura e de encerramento de auditoria interna, no modelo da Ambiente, a partir de um roteiro slide a slide aprovado no chat. Use ao preparar slides de abertura ou fechamento de auditoria com o cliente (opening meeting, closing meeting, audit presentation, slides)."
-version: 1.1.0
+version: 1.2.0
 author: Ambiente Consultoria
 license: Proprietary
 platforms: [linux]
@@ -45,8 +45,9 @@ amostragem, critérios de classificação (NC, OM, OBS), sigilo e imparcialidade
 ## Entrega
 
 1. Roteiro no chat; espere a aprovação.
-2. Gere o `.pptx` com `prisma_trabalhar_arquivo`: na `tarefa`, o roteiro aprovado inteiro, o nome do arquivo
-   (ex.: `Abertura_Auditoria_Cliente_rv01.pptx`) e "identidade visual da Ambiente". Se o consultor enviou um
+2. Gere o `.pptx` com `prisma_trabalhar_arquivo`: o roteiro aprovado inteiro em `conteudo` e, na `tarefa`,
+   só as instruções: montar os slides do roteiro de `conteudo.md`, o nome do arquivo (ex.:
+   `Abertura_Auditoria_Cliente_rv01.pptx`) e "identidade visual da Ambiente". Se o consultor enviou um
    deck-modelo ou o logo do cliente, passe-os em `arquivos` e peça para usar o modelo enviado.
 3. Sem modelo enviado, o arquivo sai nas cores e fontes da Ambiente, sem o deck oficial: avise.
 4. Resumo de 2 linhas: número de slides e o que ficou pendente (logo, dados a confirmar).

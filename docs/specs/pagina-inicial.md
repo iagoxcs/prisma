@@ -24,7 +24,7 @@ Criar uma página inicial pública em `https://prisma.ambienteconsulta.com.br/` 
 | D4 | Redmine | Removido da lista de ferramentas. |
 | D5 | Discord | Link da ferramenta: `https://discord.com/app`. |
 | D6 | Roadmap | Não há item no `ROADMAP-MELHORIAS.md`. O item é criado nesta entrega (ver seção 10). |
-| D7 | Hospedagem dos vídeos | Arquivos comprimidos em `public/onboarding/videos/` (33 MB, 14 arquivos), servidos pela KingHost. Sem migração e sem Edge Function. |
+| D7 | Hospedagem dos vídeos | Arquivos comprimidos em `public/onboarding/videos/` (41 MB, 16 arquivos), servidos pela KingHost. Sem migração e sem Edge Function. |
 | D8 | Assistente no canal | Textos da página seguem a DP6 do roadmap (24/11/2026): o @prisma responde no canal com os mesmos dados da DM. A página recomenda a DM para dados sensíveis (regra 1 do Discord, Boas práticas e dúvida frequente, seção 8). |
 | D9 | Seções retiradas (01/12/2026) | Sem "Ferramentas e links úteis" e sem "Fluxo de trabalho". O conteúdo saiu de `lib/landing/content.ts`; as seções 7 e 8 abaixo ficam como registro da versão anterior. |
 | D10 | Identidade da página (01/12/2026) | Direção "Vidro sobre branco": campo quase branco, lâminas brancas sem blur com borda azul-névoa, seções numeradas (01 a 06), título da abertura maior no desktop. Só o topo tem blur. Sem animação ao rolar. |
@@ -78,8 +78,8 @@ O arquivo `prisma-pagina-inicial-pacote.zip` espelha a estrutura do repositório
 |---|---|
 | `docs/specs/pagina-inicial.md` | Este documento |
 | `docs/prototipos/pagina-inicial.html` | Protótipo validado (referência visual; não é código de produção). Lê a mídia de `public/onboarding/` por caminho relativo |
-| `public/onboarding/posters/*.jpg` | 14 pôsteres, 640 px de largura |
-| `public/onboarding/videos/*.mp4` | 14 vídeos comprimidos, 33 MB no total |
+| `public/onboarding/posters/*.jpg` | 16 pôsteres, 640 px de largura |
+| `public/onboarding/videos/*.mp4` | 16 vídeos comprimidos, 41 MB no total |
 
 O protótipo usa PNG de logo e CSS próprio apenas por ser um arquivo isolado. Na aplicação valem os componentes e tokens existentes.
 
@@ -118,7 +118,7 @@ Ordem das seções, de cima para baixo. Âncoras em ASCII.
 | 2 | Metodologia | — | `surface-card` ×6 | Significado de P, R, I, S, M, A |
 | 3 | Funcionalidades | `#funcionalidades` | `surface-card` ×8 | Um card por pílula do Prisma, com link para o vídeo |
 | 4 | Vídeos do Prisma | `#videos` | `surface-card` ×8 | Oito pílulas |
-| 5 | Vídeos do Discord | `#discord` | `glass-coluna` + `surface-card` ×5 | Guia rápido em destaque, três regras de uso e cinco pílulas |
+| 5 | Vídeos do Discord | `#discord` | `glass-coluna` + `surface-card` ×7 | Guia rápido em destaque, três regras de uso e sete pílulas (0 a 6) |
 | 6 | Ferramentas e links | `#ferramentas` | `surface-card` ×8 | Filtro por categoria e aviso sobre credenciais |
 | 7 | Fluxo de trabalho | `#fluxo` | `surface-card` ×4 | Planejamento, Execução, Comunicação, Entrega |
 | 8 | Boas práticas | — | `surface-card` ×3 | Segurança, Produtividade, Colaboração |
@@ -183,12 +183,16 @@ Título da seção: "Passo a passo em oito pílulas de cerca de um minuto".
 
 | # | Arquivo (sem extensão) | Título | Descrição | Duração |
 |---|---|---|---|---|
-| Guia | `discord_video_completo` | Agente Prisma no Discord | O conteúdo das cinco pílulas em um único vídeo, para quem está chegando ao servidor. | 02:15 |
+| Guia | `discord_video_completo` | Agente Prisma no Discord | O conteúdo das pílulas 1 a 5 em um único vídeo, para quem está chegando ao servidor. | 02:15 |
+| 0 | `discord_pilula00_conta_e_servidor` | Crie sua conta e entre no servidor | E-mail corporativo, convite e mensagens diretas. | 01:33 |
 | 1 | `discord_pilula01_primeiros_passos` | Primeiros passos no servidor | Vincule a conta e conheça os canais. | 00:47 |
-| 2 | `discord_pilula02_como_pedir` | Como pedir ao assistente | Mensagem direta, menção no canal e consultas. | 00:52 |
+| 2 | `discord_pilula02_como_pedir` | Como pedir ao assistente | Mensagem direta, canal, consultas e conversa nova. | 01:31 |
 | 3 | `discord_pilula03_previa_e_confirmacao` | Prévia e confirmação | Nada é gravado sem você. | 00:39 |
-| 4 | `discord_pilula04_arquivos_e_audio` | Arquivos e áudio | O assistente lê documentos e ouve pedidos. | 00:32 |
+| 4 | `discord_pilula04_arquivos_e_audio` | Arquivos e áudio | Lê e gera arquivos, anexa na tarefa e ouve pedidos. | 01:42 |
 | 5 | `discord_pilula05_skills` | Como usar uma skill | Na mensagem direta e nos canais. | 01:09 |
+| 6 | `discord_pilula06_o_que_chega_sozinho` | O que chega sozinho | Resumos, tarefas e avisos, sem ninguém pedir. | 01:21 |
+
+A Pílula 0 vem antes da 1 para quem ainda não tem conta no Discord; por isso os cards desta seção numeram a partir de 00. A Pílula 6 mostra as rotinas automáticas (resumo das 00:30, tarefas de rotina, movimento do projeto, alertas de prazo e a lista da sexta). As duas entraram em 09/12/2026. No mesmo dia, a Pílula 2 trocou o /reset pelo /new e ganhou a conversa que recomeça depois de 1 hora parada, a busca em conversas anteriores e a leitura do canal; o guia rápido também passou a mostrar o /new. A Pílula 4 ganhou os formatos novos de leitura, o Word no timbrado, a leitura de arquivo já postado no canal, o anexo na tarefa e o registro da transcrição de voz; com ela, o limite da pasta de vídeos subiu de 40 para 45 MB.
 
 Regras exibidas ao lado do guia rápido:
 
@@ -321,10 +325,10 @@ REQUISITOS
 4. Textos exatamente como na seção 8 da especificação. Sem organograma e sem Redmine.
 
 CRITÉRIOS DE ACEITE
-- 8 vídeos do Prisma, 1 guia e 5 pílulas do Discord, 8 ferramentas em 5 categorias.
+- 8 vídeos do Prisma, 1 guia e 7 pílulas do Discord, 8 ferramentas em 5 categorias.
 - O link da ferramenta Discord é https://discord.com/app.
 - Teste verifica: ids únicos; para cada vídeo, existência de public/onboarding/videos/<file>.mp4 e public/onboarding/posters/<file>.jpg; todo href não nulo começa com https://; toda ferramenta pertence a uma categoria declarada; nenhuma ocorrência de "senha:", "password" ou "redmine" no conteúdo.
-- Nenhum vídeo acima de 6 MB e pasta de vídeos abaixo de 40 MB (verificado no teste).
+- Nenhum vídeo acima de 6 MB e pasta de vídeos abaixo de 45 MB (verificado no teste).
 - ROADMAP-MELHORIAS.md tem a nova linha com status 🟡 e a decisão registrada.
 
 VALIDAÇÃO
@@ -422,7 +426,7 @@ CRITÉRIOS DE ACEITE
 - A raiz mostra a página inicial com e sem sessão; o rótulo e o destino do botão principal mudam conforme a sessão.
 - /login/, /recuperar-senha/ e a tela de redefinição não mudam.
 - No máximo duas superfícies com backdrop-filter na página; nenhum blur aninhado; nenhum hex, rgb() ou cor nomeada do Tailwind nos componentes novos.
-- 14 players na página, cada um com pôster; nenhum vídeo é baixado antes do clique.
+- 16 players na página, cada um com pôster; nenhum vídeo é baixado antes do clique.
 - 8 ferramentas; a do Discord abre https://discord.com/app. Sem organograma e sem Redmine.
 - Sem rolagem horizontal em 375 px de largura. Legível nos temas claro e escuro.
 - Foco visível em todos os controles; ordem de tabulação segue a ordem visual.
@@ -431,7 +435,7 @@ CRITÉRIOS DE ACEITE
 
 VALIDAÇÃO
 npm run lint && npm run typecheck && npm test && npm run build
-ls out/onboarding/videos | wc -l   (deve retornar 14)
+ls out/onboarding/videos | wc -l   (deve retornar 16)
 Verificação manual em npm run dev: temas claro e escuro, larguras de 375 px e 1280 px, raiz com e sem sessão.
 
 SAÍDA

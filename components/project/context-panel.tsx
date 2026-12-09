@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FileUp, Plus } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { LinkedText } from "@/components/linked-text";
 import { Pagination } from "@/components/pagination";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -38,7 +39,8 @@ async function fetchBody(id: string) {
 }
 
 // Transcrições, atas e anotações do projeto. Só internos membros (RLS); a aba já é oculta para externos.
-export function ContextPanel({ projectId, isManager }: { projectId: string; isManager: boolean }) {
+// readOnly (projeto arquivado, E6): só consulta; o banco também recusa a escrita.
+export function ContextPanel({ projectId, isManager, readOnly = false }: { projectId: string; isManager: boolean; readOnly?: boolean }) {
   const { profile } = useAuth();
   const [termInput, setTermInput] = useState("");
   const [term, setTerm] = useState("");
@@ -69,7 +71,7 @@ export function ContextPanel({ projectId, isManager }: { projectId: string; isMa
 
   const rows = list.data?.rows ?? [];
   const total = list.data?.total ?? 0;
-  const canChange = (e: Entry) => isManager || (!!profile && e.created_by === profile.id);
+  const canChange = (e: Entry) => !readOnly && (isManager || (!!profile && e.created_by === profile.id));
 
   async function startEdit(e: Entry) {
     setError(null);
@@ -127,7 +129,7 @@ export function ContextPanel({ projectId, isManager }: { projectId: string; isMa
             <option key={k} value={k}>{CONTEXT_KIND_LABEL[k]}</option>
           ))}
         </Select>
-        {!creating && !editing && (
+        {!readOnly && !creating && !editing && (
           <Button type="button" onClick={() => setCreating(true)}>
             <Plus strokeWidth={1.75} aria-hidden /> Novo registro
           </Button>
@@ -235,9 +237,9 @@ function EntryCard({ entry: e, canChange, onEdit, onDelete }: { entry: Entry; ca
         </div>
       </div>
       {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
-      {/* Texto puro: nunca interpretado como HTML ou Markdown. */}
-      <div id={bodyId} hidden={!open} className="max-h-96 overflow-y-auto rounded-md bg-muted p-3 whitespace-pre-wrap" tabIndex={0}>
-        {body}
+      {/* Texto puro: nunca interpretado como HTML ou Markdown; só os links http(s) ficam clicáveis. */}
+      <div id={bodyId} hidden={!open} className="max-h-96 overflow-y-auto rounded-md bg-muted p-3 whitespace-pre-wrap wrap-anywhere" tabIndex={0}>
+        <LinkedText text={body ?? ""} />
       </div>
     </li>
   );

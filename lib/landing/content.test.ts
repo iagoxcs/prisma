@@ -28,10 +28,10 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
 }
 
 describe("vídeos", () => {
-  it("tem 8 vídeos do Prisma, 1 guia e 5 pílulas do Discord", () => {
+  it("tem 8 vídeos do Prisma, 1 guia e 7 pílulas do Discord (0 a 6)", () => {
     expect(prismaVideos).toHaveLength(8);
     expect(discordGuide.file).toBe("discord_video_completo");
-    expect(discordVideos).toHaveLength(5);
+    expect(discordVideos).toHaveLength(7);
   });
 
   it("ids e arquivos são únicos", () => {
@@ -61,14 +61,14 @@ describe("vídeos", () => {
     for (const v of prismaVideos) expect(lucide[v.icon as keyof typeof lucide], v.icon).toBeDefined();
   });
 
-  it("nenhum vídeo acima de 6 MB e a pasta abaixo de 40 MB", () => {
+  it("nenhum vídeo acima de 6 MB e a pasta abaixo de 45 MB", () => {
     let total = 0;
     for (const name of readdirSync(VIDEOS_DIR)) {
       const size = statSync(join(VIDEOS_DIR, name)).size;
       expect(size, name).toBeLessThanOrEqual(6 * MB);
       total += size;
     }
-    expect(total).toBeLessThan(40 * MB);
+    expect(total).toBeLessThan(45 * MB);
   });
 });
 

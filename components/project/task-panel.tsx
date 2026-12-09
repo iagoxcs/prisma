@@ -6,6 +6,7 @@ import { Download, Paperclip, Repeat, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { DocCategoryField, useCanCategorize } from "@/components/documents/doc-category";
 import { PreviewButton } from "@/components/files/file-preview";
+import { LinkedText, TextLinks } from "@/components/linked-text";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -56,6 +57,7 @@ export function TaskPanel({
   categories,
   people,
   isExternal,
+  readOnly = false,
   onClose,
   onChanged,
 }: {
@@ -64,6 +66,8 @@ export function TaskPanel({
   categories: Category[];
   people: Person[];
   isExternal: boolean;
+  /** Projeto arquivado (E6): tudo desligado, exceto ler, baixar e pré-visualizar anexos. */
+  readOnly?: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -150,15 +154,19 @@ export function TaskPanel({
                 </nav>
               </div>
             </header>
-            <Details key={taskId} task={task} categories={categories} people={people} onChanged={onChanged} onClose={onClose} saverRef={saverRef} />
-            <div id="checklist" className="scroll-mt-28">
-              <Checklist taskId={taskId} />
-            </div>
+            {readOnly && <p className="text-sm text-muted-foreground">Projeto arquivado: a tarefa fica só para consulta.</p>}
+            {/* fieldset disabled desliga de uma vez campos e checklist do projeto arquivado. */}
+            <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-7 border-0 p-0">
+              <Details key={taskId} task={task} categories={categories} people={people} onChanged={onChanged} onClose={onClose} saverRef={saverRef} />
+              <div id="checklist" className="scroll-mt-28">
+                <Checklist taskId={taskId} />
+              </div>
+            </fieldset>
             <div id="anexos" className="scroll-mt-28">
-              <Attachments taskId={taskId} projectId={task.project_id} />
+              <Attachments taskId={taskId} projectId={task.project_id} readOnly={readOnly} />
             </div>
             <div id="comentarios" className="scroll-mt-28">
-              <Comments taskId={taskId} isExternal={isExternal} />
+              <Comments taskId={taskId} isExternal={isExternal} readOnly={readOnly} />
             </div>
           </aside>
         </div>,
@@ -290,6 +298,7 @@ function Details({
         value={form.description}
         onChange={(e) => set("description", e.target.value)}
       />
+      <TextLinks text={form.description} className="-mt-2" />
       <div className="grid grid-cols-1 gap-4 rounded-xl bg-secondary p-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="t-status">Status</Label>
@@ -396,7 +405,9 @@ function Checklist({ taskId }: { taskId: string }) {
         {list.map((i) => (
           <li key={i.id} className="flex min-h-11 items-center gap-3 text-sm">
             <input type="checkbox" className="size-4 accent-primary" checked={i.done} onChange={() => toggle(i)} aria-label={i.text} />
-            <span className={i.done ? "flex-1 text-muted-foreground line-through" : "flex-1"}>{i.text}</span>
+            <span className={cn("min-w-0 flex-1 wrap-anywhere", i.done && "text-muted-foreground line-through")}>
+              <LinkedText text={i.text} />
+            </span>
             <Button variant="ghost" size="icon-sm" aria-label={`Remover item ${i.text}`} className="text-muted-foreground hover:text-destructive" onClick={() => remove(i.id)}>
               <X strokeWidth={1.75} />
             </Button>
@@ -412,7 +423,7 @@ function Checklist({ taskId }: { taskId: string }) {
   );
 }
 
-function Attachments({ taskId, projectId }: { taskId: string; projectId: string }) {
+function Attachments({ taskId, projectId, readOnly }: { taskId: string; projectId: string; readOnly: boolean }) {
   const { profile } = useAuth();
   const canCategorize = useCanCategorize();
   const list = useQuery<Attachment[]>(
@@ -486,7 +497,7 @@ function Attachments({ taskId, projectId }: { taskId: string; projectId: string 
                   id={a.id}
                   fileName={a.file_name}
                   value={a.doc_category}
-                  editable={canCategorize(projectId, a.uploaded_by)}
+                  editable={!readOnly && canCategorize(projectId, a.uploaded_by)}
                   onSaved={() => {
                     setError(null);
                     list.reload();
@@ -496,7 +507,7 @@ function Attachments({ taskId, projectId }: { taskId: string; projectId: string 
                 />
               </span>
               <span className="num text-xs">{formatSize(a.size_bytes)}</span>
-              {profile && !profile.is_external && (
+              {profile && !profile.is_external && !readOnly && (
                 <Button variant="ghost" size="icon-sm" aria-label={`Remover anexo ${a.file_name}`} className="hover:text-destructive" onClick={() => remove(a)}>
                   <X strokeWidth={1.75} />
                 </Button>
@@ -505,27 +516,33 @@ function Attachments({ taskId, projectId }: { taskId: string; projectId: string 
           </li>
         ))}
       </ul>
-      <label className="surface-card flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium hover:bg-accent has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-ring">
-        <Paperclip className="size-4 text-brand-mid" strokeWidth={1.75} aria-hidden />
-        {busy ? "Enviando…" : "Adicionar anexo"}
-        <input
-          type="file"
-          disabled={busy}
-          className="sr-only"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) upload(f);
-            e.target.value = "";
-          }}
-        />
-      </label>
-      <p className="text-[0.8125rem] text-muted-foreground">Qualquer formato, até 20 MB. TXT, PDF, Word, Excel, HTML e BPMN têm pré-visualização; o arquivo em si é sempre baixado.</p>
+      {readOnly ? (
+        !(list.data ?? []).length && <p className="text-[0.8125rem] text-muted-foreground">Nenhum anexo.</p>
+      ) : (
+        <>
+          <label className="surface-card flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium hover:bg-accent has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-ring">
+            <Paperclip className="size-4 text-brand-mid" strokeWidth={1.75} aria-hidden />
+            {busy ? "Enviando…" : "Adicionar anexo"}
+            <input
+              type="file"
+              disabled={busy}
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) upload(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <p className="text-[0.8125rem] text-muted-foreground">Qualquer formato, até 20 MB. TXT, PDF, Word, Excel, HTML e BPMN têm pré-visualização; o arquivo em si é sempre baixado.</p>
+        </>
+      )}
       {(error || list.error) && <p role="alert" className={MSG_ERROR}>{error ?? list.error}</p>}
     </section>
   );
 }
 
-function Comments({ taskId, isExternal }: { taskId: string; isExternal: boolean }) {
+function Comments({ taskId, isExternal, readOnly }: { taskId: string; isExternal: boolean; readOnly: boolean }) {
   const list = useQuery<TaskComment[]>(
     () =>
       getSupabase()
@@ -560,24 +577,30 @@ function Comments({ taskId, isExternal }: { taskId: string; isExternal: boolean 
               {c.is_internal && <span className="rounded-md bg-secondary px-2 text-xs font-medium text-secondary-foreground">Interno</span>}
               <time dateTime={c.created_at} className="num ml-auto text-xs">{dateTime(c.created_at)}</time>
             </div>
-            <p className="whitespace-pre-wrap">{c.body}</p>
+            <p className="whitespace-pre-wrap wrap-anywhere">
+              <LinkedText text={c.body} />
+            </p>
           </li>
         ))}
-        {list.data?.length === 0 && <li className="text-sm text-muted-foreground">Sem comentários. Escreva o primeiro abaixo.</li>}
+        {list.data?.length === 0 && (
+          <li className="text-sm text-muted-foreground">{readOnly ? "Sem comentários." : "Sem comentários. Escreva o primeiro abaixo."}</li>
+        )}
       </ul>
-      <form onSubmit={add} className="space-y-2">
-        <textarea aria-label="Novo comentário" placeholder="Escreva um comentário" required rows={2} className={TEXTAREA_CLASS} value={body} onChange={(e) => setBody(e.target.value)} />
-        <div className="flex items-center justify-between gap-2">
-          {!isExternal ? (
-            <label className="flex min-h-11 items-center gap-2 text-[0.8125rem]">
-              <input type="checkbox" className="size-4 accent-primary" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Interno (oculto para externos)
-            </label>
-          ) : (
-            <span />
-          )}
-          <Button type="submit" variant="outline">Comentar</Button>
-        </div>
-      </form>
+      {!readOnly && (
+        <form onSubmit={add} className="space-y-2">
+          <textarea aria-label="Novo comentário" placeholder="Escreva um comentário" required rows={2} className={TEXTAREA_CLASS} value={body} onChange={(e) => setBody(e.target.value)} />
+          <div className="flex items-center justify-between gap-2">
+            {!isExternal ? (
+              <label className="flex min-h-11 items-center gap-2 text-[0.8125rem]">
+                <input type="checkbox" className="size-4 accent-primary" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Interno (oculto para externos)
+              </label>
+            ) : (
+              <span />
+            )}
+            <Button type="submit" variant="outline">Comentar</Button>
+          </div>
+        </form>
+      )}
       {(error || list.error) && <p role="alert" className={MSG_ERROR}>{error ?? list.error}</p>}
     </section>
   );

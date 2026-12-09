@@ -1,0 +1,32 @@
+[Unit]
+Description=Prisma: custo da IA por pessoa do dia anterior, por DM a Iago (P42b)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Segredos só neste arquivo (root, 600), lido pelo systemd antes de trocar de usuário:
+# DISCORD_BOT_TOKEN, OPS_CHANNEL_ID e DISCORD_GUILD_ID (o job não chama LLM).
+EnvironmentFile=/etc/prisma-routine.env
+Environment=IMPROVEMENTS_DM_USER_ID=1570233296648937472
+Environment=HERMES_STATE_DB=/docker/hermes-agent-iipr/data/state.db
+Environment=HERMES_USAGE_DIR=/docker/hermes-agent-iipr/data/prisma/uso
+ExecStart=/usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job custo
+TimeoutStartSec=10min
+# Root só com CAP_DAC_READ_SEARCH (lê a pasta 0700 do Hermes, uid 10000 sem entrada no passwd do host; não
+# escreve em arquivo de outro usuário). O sistema de arquivos inteiro fica só leitura; o livro de uso e o
+# state.db são abertos em modo só leitura.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
