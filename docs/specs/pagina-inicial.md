@@ -192,7 +192,7 @@ Título da seção: "Passo a passo em oito pílulas de cerca de um minuto".
 | 5 | `discord_pilula05_skills` | Como usar uma skill | Na mensagem direta e nos canais. | 01:09 |
 | 6 | `discord_pilula06_o_que_chega_sozinho` | O que chega sozinho | Resumos, tarefas e avisos, sem ninguém pedir. | 01:21 |
 
-A Pílula 0 vem antes da 1 para quem ainda não tem conta no Discord; por isso os cards desta seção numeram a partir de 00. A Pílula 6 mostra as rotinas automáticas (resumo das 00:30, tarefas de rotina, movimento do projeto, alertas de prazo e a lista da sexta). As duas entraram em 09/12/2026. No mesmo dia, a Pílula 2 trocou o /reset pelo /new e ganhou a conversa que recomeça depois de 1 hora parada, a busca em conversas anteriores e a leitura do canal.
+A Pílula 0 vem antes da 1 para quem ainda não tem conta no Discord; por isso os cards desta seção numeram a partir de 00. A Pílula 6 mostra as rotinas automáticas (resumo das 00:30, tarefas de rotina, movimento do projeto, alertas de prazo e a lista da sexta). As duas entraram em 09/12/2026. No mesmo dia, a Pílula 2 trocou o /reset pelo /new e ganhou a conversa que recomeça depois de 1 hora parada, a busca em conversas anteriores e a leitura do canal; o guia rápido também passou a mostrar o /new.
 
 Regras exibidas ao lado do guia rápido:
 
