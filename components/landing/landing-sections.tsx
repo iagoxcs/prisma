@@ -157,8 +157,9 @@ export function DiscordSection() {
         </div>
       </div>
       <div className="grid gap-4 min-[600px]:grid-cols-2 min-[940px]:grid-cols-3">
+        {/* A lista do Discord começa na Pílula 0. */}
         {discordVideos.map((v, i) => (
-          <VideoCard key={v.id} video={v} index={i + 1} />
+          <VideoCard key={v.id} video={v} index={i} />
         ))}
       </div>
     </Section>

@@ -46,7 +46,7 @@ Constantes em `lib/routes.ts` (`HOME_ROUTE`, `LOGIN_ROUTE`, `PANEL_ROUTE`). Redi
 
 **Página inicial (`/`).** Especificação em `docs/specs/pagina-inicial.md`. Todo texto vem de `lib/landing/content.ts`; os componentes ficam em `components/landing/`. Direção visual "Vidro sobre branco" (01/12/2026): campo quase branco (`--popover` sobre os estratos) e lâminas brancas sem blur, com borda azul-névoa; só o topo (`glass-painel`, quase opaco) tem blur. Classes da direção em `components/landing/styles.ts`. Sem formulário: o login continua em `/login/`.
 
-**Mídia pública (`public/onboarding/`).** 14 vídeos (`videos/*.mp4`, 33 MB) e 14 pôsteres (`posters/*.jpg`) servidos pela KingHost como arquivos estáticos; o build copia a pasta para `out/onboarding/`. Os players usam `preload="none"`: nada é baixado antes do clique. Os vídeos mostram dados reais e ficam públicos por decisão de 27/11/2026 (D2 da especificação). O teste `lib/landing/content.test.ts` confere a existência dos arquivos e os limites de tamanho.
+**Mídia pública (`public/onboarding/`).** 16 vídeos (`videos/*.mp4`, 38 MB) e 16 pôsteres (`posters/*.jpg`) servidos pela KingHost como arquivos estáticos; o build copia a pasta para `out/onboarding/`. Os players usam `preload="none"`: nada é baixado antes do clique. Os vídeos mostram dados reais e ficam públicos por decisão de 27/11/2026 (D2 da especificação). O teste `lib/landing/content.test.ts` confere a existência dos arquivos e os limites de tamanho.
 
 Cada projeto pode ter um canal no Discord (`projects.discord_channel_id`), e um canal pode ter mais de um projeto (I1, DP1). A rotina diária lê e resume cada canal uma vez e grava o mesmo resumo em `project_context_entries` de cada projeto do canal (único por `project_id` + `source_ref`).
 
