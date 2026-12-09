@@ -15,8 +15,10 @@ import {
 import { getSupabase } from "@/lib/supabase/client";
 import { MSG_ERROR } from "@/lib/ui";
 import { useQuery } from "@/lib/use-query";
+import { cn } from "@/lib/utils";
 import { ROLE_LABEL, type UserRole } from "@/types/domain";
 
+const STICKY = "max-sm:sticky max-sm:left-0 max-sm:z-10 max-sm:border-r max-sm:bg-popover";
 const key = (role: UserRole, perm: Permission) => `${role}:${perm}`;
 const isLocked = (role: UserRole, perm: Permission) => role === LOCKED_CELL.role && perm === LOCKED_CELL.permission;
 
@@ -75,12 +77,13 @@ export function PermissionsTab() {
         Só uma marcação é fixa: {LOCKED_CELL.reason.charAt(0).toLowerCase() + LOCKED_CELL.reason.slice(1)}.
       </p>
       {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
+      {/* No celular a tabela rola para o lado: a coluna das capacidades fica fixa (fundo sólido, como no Cronograma). */}
       <div className="glass-coluna overflow-x-auto">
         <table className="w-full text-sm">
           <caption className="sr-only">Capacidades por perfil</caption>
           <thead>
             <tr className="border-b text-left text-sm text-muted-foreground">
-              <th scope="col" className="min-w-64 px-4 py-3 font-medium">Capacidade</th>
+              <th scope="col" className={cn("min-w-40 px-4 py-3 font-medium sm:min-w-64", STICKY)}>Capacidade</th>
               {ROLE_ORDER.map((r) => (
                 <th key={r} scope="col" className="px-3 py-3 text-center font-medium">{ROLE_LABEL[r]}</th>
               ))}
@@ -90,13 +93,15 @@ export function PermissionsTab() {
             <tbody key={g.id}>
               <tr className="border-b bg-muted/40">
                 <th scope="colgroup" colSpan={ROLE_ORDER.length + 1} className="px-4 py-2 text-left font-semibold">
-                  {g.label}
-                  {"note" in g && <span className="ml-2 font-normal text-muted-foreground">{g.note}</span>}
+                  <span className="sticky left-4 inline-block">
+                    {g.label}
+                    {"note" in g && <span className="ml-2 font-normal text-muted-foreground">{g.note}</span>}
+                  </span>
                 </th>
               </tr>
               {PERMISSIONS.filter((p) => p.group === g.id).map((p) => (
                 <tr key={p.key} className="border-b last:border-0">
-                  <th scope="row" className="px-4 py-3 text-left font-normal">
+                  <th scope="row" className={cn("px-4 py-3 text-left font-normal", STICKY)}>
                     {p.label}
                     {"note" in p && <span className="block text-[0.8125rem] text-muted-foreground">{p.note}</span>}
                   </th>

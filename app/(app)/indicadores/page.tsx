@@ -132,7 +132,7 @@ export default function IndicatorsPage() {
           <div className="space-y-1">
             <p className="font-medium">Sem acesso aos indicadores</p>
             <p className="text-sm text-muted-foreground">
-              Os indicadores consolidados são internos. Você continua vendo suas tarefas no Meu painel e nos projetos para os quais foi convidado.
+              Seu perfil não inclui os indicadores consolidados (o Administrador define isso em Configurações, Perfis e permissões). Você continua vendo suas tarefas no Meu painel e nos projetos de que participa.
             </p>
           </div>
         </div>
