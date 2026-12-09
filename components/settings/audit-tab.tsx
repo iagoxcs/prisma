@@ -26,6 +26,8 @@ const ENTITY_LABEL: Record<string, string> = {
   app_settings: "Parâmetro",
   role_permissions: "Permissão de perfil",
 };
+// Registros anteriores ao P47 guardam os nomes antigos dos perfis.
+const LEGACY_ROLE_LABEL: Record<string, string> = { gerente: "Diretoria", lider: "Gestor" };
 const ACTION_LABEL: Record<string, string> = { insert: "criou", update: "alterou", delete: "excluiu" };
 const IGNORED = new Set(["updated_at", "created_at", "concluded_at", "position"]);
 
@@ -33,7 +35,7 @@ function describe(r: LogRow) {
   const row = (r.diff?.new ?? r.diff?.old ?? {}) as Record<string, unknown>;
   if (r.entity === "role_permissions") {
     const label = PERMISSIONS.find((p) => p.key === row.permission)?.label ?? String(row.permission);
-    const role = ROLE_LABEL[row.role as UserRole] ?? String(row.role);
+    const role = ROLE_LABEL[row.role as UserRole] ?? LEGACY_ROLE_LABEL[String(row.role)] ?? String(row.role);
     return `${role} · ${label}: ${row.allowed ? "permitido" : "não permitido"}`;
   }
   const title = (row.title ?? row.name ?? row.key ?? "") as string;

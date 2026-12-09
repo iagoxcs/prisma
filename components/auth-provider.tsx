@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { Session } from "@supabase/supabase-js";
 import { DEFAULT_ROWS, permissionSet, type Permission, type PermissionRow } from "@/lib/permissions";
 import { getSupabase } from "@/lib/supabase/client";
-import type { Profile } from "@/types/domain";
+import type { Profile, UserRole } from "@/types/domain";
 
 interface AuthState {
   loading: boolean;
@@ -14,11 +14,19 @@ interface AuthState {
   profileError: string | null;
   /** Capacidade do perfil (role_permissions). Só UX: o banco valida de novo via role_can(). */
   can: (perm: Permission) => boolean;
+  /** Relê as capacidades do próprio perfil (ex.: depois de editar a matriz em Configurações). */
+  refreshPermissions: () => Promise<void>;
   retry: () => void;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
+
+// Linhas da matriz do perfil; se a leitura falhar, o padrão de fábrica (a interface não some com os botões).
+async function loadRows(role: UserRole): Promise<PermissionRow[]> {
+  const r = await getSupabase().from("role_permissions").select("role, permission, allowed").eq("role", role);
+  return r.error ? DEFAULT_ROWS : ((r.data ?? []) as PermissionRow[]);
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
@@ -60,11 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .eq("id", s.user.id)
       .maybeSingle();
     const p = (data as Profile | null) ?? null;
-    let rows: PermissionRow[] = [];
-    if (p?.active && !p.is_external) {
-      const r = await supabase.from("role_permissions").select("role, permission, allowed").eq("role", p.role);
-      rows = r.error ? DEFAULT_ROWS : ((r.data ?? []) as PermissionRow[]);
-    }
+    // Todo perfil ativo, inclusive o Externo, segue a matriz (nenhum perfil tem regra fixa).
+    const rows = p?.active ? await loadRows(p.role) : [];
     if (run !== seq.current) return;
     if (error) loadedFor.current = null;
     setSession(s);
@@ -96,8 +101,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const can = useCallback((perm: Permission) => perms.has(perm), [perms]);
 
+  const role = profile?.active ? profile.role : undefined;
+  const refreshPermissions = useCallback(async () => {
+    if (!role) return;
+    setPerms(permissionSet(await loadRows(role), role));
+  }, [role]);
+
   return (
-    <AuthContext.Provider value={{ loading, session, profile, profileError, can, retry, signOut }}>
+    <AuthContext.Provider value={{ loading, session, profile, profileError, can, refreshPermissions, retry, signOut }}>
       {children}
     </AuthContext.Provider>
   );

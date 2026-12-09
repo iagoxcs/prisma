@@ -59,9 +59,10 @@ function ProjetosLista() {
   const canCreate = can("project.create");
 
   const [version, setVersion] = useState(0);
-  const isExternal = profile?.is_external ?? true;
+  const canSeeClients = can("clients.view");
   const today = todayISO();
-  // Admin vê só os projetos de que participa, salvo "Mostrar todos" (vale também em Cronograma, Indicadores e Documentos).
+  // Quem vê o portfólio inteiro começa só com os projetos de que participa, salvo "Mostrar todos" (vale também em
+  // Cronograma, Indicadores e Documentos).
   const scope = useProjectScope();
   const { ready: scopeReady, ids: scopeIds, key: scopeKey } = scope;
   // E6: arquivados ficam fora; "Mostrar arquivados" os inclui na lista, marcados (escolha guardada no navegador).
@@ -76,7 +77,7 @@ function ProjetosLista() {
         const q = inScope(supabase.from("projects").select("id, client_id, name, status, manager_id, start_date, end_date, archived_at, clients(name)"), scopeIds, "id");
         return (showArchived ? q : q.is("archived_at", null)).order("created_at", { ascending: false });
       })(),
-      isExternal
+      !canSeeClients
         ? Promise.resolve({ data: [], error: null })
         : supabase.from("clients").select("id, name, status").eq("status", "ativo").order("name"),
     ]).then(([p, c]) => {
@@ -91,7 +92,7 @@ function ProjetosLista() {
     };
     // scopeIds acompanha scopeKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isExternal, version, scopeReady, scopeKey, showArchived]);
+  }, [canSeeClients, version, scopeReady, scopeKey, showArchived]);
 
   // Nomes dos gerentes para o filtro (o select de projetos traz só manager_id).
   const managerIds = useMemo(() => [...new Set(projects.flatMap((p) => (p.manager_id ? [p.manager_id] : [])))].sort().join(","), [projects]);
@@ -287,7 +288,7 @@ function ProjetosLista() {
               <input type="checkbox" className="size-4 accent-primary" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
               Mostrar arquivados
             </label>
-            {scope.isAdmin && (
+            {scope.seesAll && (
               <label className="flex min-h-11 items-center gap-2 text-foreground">
                 <input
                   type="checkbox"
