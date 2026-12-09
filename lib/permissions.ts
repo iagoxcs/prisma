@@ -1,41 +1,98 @@
 import type { UserRole } from "@/types/domain";
 
-// Capacidades configuráveis por perfil (tabela role_permissions). As chaves nascem por migração
-// (20261109120000_role_permissions); o banco aplica as regras via role_can(). Aqui só a interface.
-export const PERMISSIONS = [
-  { key: "project.create", label: "Criar projetos", note: "Como gerente do próprio projeto" },
-  { key: "scope.manage", label: "Criar e editar escopos", note: "Nos projetos de que é membro" },
-  { key: "task.create", label: "Criar tarefas e relatórios", note: "Nos projetos de que é membro" },
-  { key: "task.edit_any", label: "Editar qualquer tarefa do projeto", note: "Nos projetos de que é membro" },
-  { key: "task.delete", label: "Excluir tarefas", note: "Nos projetos de que é membro" },
-  { key: "clients.view", label: "Clientes (ver)" },
-  { key: "clients.manage", label: "Clientes (criar e editar)" },
-  { key: "knowledge.manage", label: "Gerir a base de conhecimento", note: "Inclui ver itens não publicados" },
+// Capacidades por perfil (tabela role_permissions), todas editáveis em Configurações → Perfis e permissões.
+// As chaves nascem por migração (20261209120000_perfis_capacidades); o banco aplica as regras via role_can().
+// Aqui só a interface: o que a tela mostra e esconde segue a mesma tabela.
+
+export const PERMISSION_GROUPS = [
+  { id: "projetos", label: "Projetos" },
+  { id: "tarefas", label: "Tarefas", note: "Nos projetos de que é membro" },
+  { id: "acompanhamento", label: "Acompanhamento do projeto", note: "Nos projetos de que é membro" },
+  { id: "modulos", label: "Módulos" },
+  { id: "clientes", label: "Clientes" },
+  { id: "administracao", label: "Administração" },
 ] as const;
+
+export type PermissionGroup = (typeof PERMISSION_GROUPS)[number]["id"];
+
+export const PERMISSIONS = [
+  // Projetos
+  { key: "project.view_all", group: "projetos", label: "Ver todos os projetos", note: "Entra em qualquer projeto como membro, sem convite; inclui relatórios de portfólio" },
+  { key: "project.create", group: "projetos", label: "Criar projetos", note: "Quem cria passa a ser o gerente do projeto" },
+  { key: "project.manage_own", group: "projetos", label: "Gerir os projetos de que é gerente", note: "Dados, status, arquivamento, membros, escopos, tarefas, rotinas e contexto" },
+  { key: "project.manage_all", group: "projetos", label: "Gerir qualquer projeto", note: "Os poderes de gerente em todos os projetos; também move tarefas entre projetos" },
+  { key: "project.delete", group: "projetos", label: "Excluir projetos", note: "Nos projetos que acessa" },
+  { key: "members.manage", group: "projetos", label: "Adicionar e remover membros", note: "Nos projetos de que é membro" },
+  // Tarefas
+  { key: "task.view_all", group: "tarefas", label: "Ver todas as tarefas do projeto", note: "Sem esta, vê só as atribuídas ou compartilhadas com a pessoa" },
+  { key: "task.create", group: "tarefas", label: "Criar tarefas" },
+  { key: "task.edit_assigned", group: "tarefas", label: "Editar as tarefas atribuídas a si" },
+  { key: "task.edit_any", group: "tarefas", label: "Editar qualquer tarefa" },
+  { key: "task.delete", group: "tarefas", label: "Excluir tarefas", note: "Uma a uma ou em lote, na Lista" },
+  { key: "task.share", group: "tarefas", label: "Compartilhar tarefas", note: "Dar acesso a uma tarefa a quem não a vê" },
+  { key: "routine.manage", group: "tarefas", label: "Criar e editar rotinas" },
+  { key: "scope.manage", group: "tarefas", label: "Criar e editar escopos" },
+  { key: "comments.internal", group: "tarefas", label: "Ver e escrever comentários internos" },
+  { key: "task.moderate", group: "tarefas", label: "Remover comentários e anexos de outras pessoas" },
+  // Acompanhamento do projeto
+  { key: "context.view", group: "acompanhamento", label: "Ver o contexto do projeto", note: "Atas, decisões e referências" },
+  { key: "context.edit", group: "acompanhamento", label: "Registrar contexto", note: "Cada um edita o que registrou; o gerente edita tudo" },
+  { key: "updates.view", group: "acompanhamento", label: "Ver atualizações de status" },
+  { key: "updates.create", group: "acompanhamento", label: "Publicar atualizações de status" },
+  { key: "reports.view", group: "acompanhamento", label: "Ver relatórios" },
+  { key: "reports.create", group: "acompanhamento", label: "Gerar relatórios" },
+  { key: "activity.view", group: "acompanhamento", label: "Ver o histórico do projeto" },
+  // Módulos
+  { key: "indicators.view", group: "modulos", label: "Acessar Indicadores" },
+  { key: "documents.view", group: "modulos", label: "Acessar Documentos" },
+  { key: "people.view_all", group: "modulos", label: "Ver todas as pessoas", note: "Sem esta, vê só quem participa dos mesmos projetos" },
+  { key: "knowledge.view", group: "modulos", label: "Consultar a base de conhecimento" },
+  { key: "knowledge.manage", group: "modulos", label: "Gerir a base de conhecimento", note: "Inclui ver itens não publicados" },
+  { key: "assistant.use", group: "modulos", label: "Usar o assistente no Discord" },
+  // Clientes
+  { key: "clients.view", group: "clientes", label: "Ver clientes" },
+  { key: "clients.manage", group: "clientes", label: "Criar e editar clientes" },
+  { key: "clients.delete", group: "clientes", label: "Excluir clientes" },
+  // Administração
+  { key: "settings.manage", group: "administracao", label: "Editar parâmetros" },
+  { key: "users.manage", group: "administracao", label: "Gerir usuários", note: "Criar, ativar, mudar o perfil (inclusive para Administrador) e excluir" },
+  { key: "permissions.manage", group: "administracao", label: "Editar perfis e permissões" },
+  { key: "audit.view", group: "administracao", label: "Ver auditoria e uso do assistente" },
+] as const satisfies readonly { key: string; group: PermissionGroup; label: string; note?: string }[];
 
 export type Permission = (typeof PERMISSIONS)[number]["key"];
 
-export const ROLE_ORDER: UserRole[] = ["admin", "gerente", "lider", "consultor", "externo"];
+export const ROLE_ORDER: UserRole[] = ["admin", "diretoria", "gestor", "consultor", "externo"];
 
-// Perfis com colunas travadas: Administrador sempre tem tudo; Externo nunca recebe estas capacidades.
-export const LOCKED_ROLES: Partial<Record<UserRole, string>> = {
-  admin: "O Administrador sempre tem todas as permissões",
-  externo: "Externos não recebem permissões internas",
+// Única trava (também no banco): sem ela, ninguém conseguiria reabrir a matriz.
+export const LOCKED_CELL = {
+  role: "admin" as UserRole,
+  permission: "permissions.manage" as Permission,
+  reason: "O Administrador sempre pode editar perfis e permissões",
 };
 
 export type PermissionRow = { role: UserRole; permission: Permission; allowed: boolean };
 
-// Espelho do seed da migração: usado só se a leitura falhar, para a interface não sumir com botões.
-const DEFAULT_GRANTS: Partial<Record<UserRole, Permission[]>> = {
-  gerente: ["project.create", "task.create", "clients.view", "clients.manage", "knowledge.manage"],
-  lider: ["scope.manage", "task.create", "task.edit_any", "clients.view"],
-  consultor: ["task.create", "clients.view"],
+// Espelho do padrão de fábrica da migração: usado só se a leitura falhar, para a interface não sumir com botões.
+const INTERNAL: Permission[] = [
+  "project.manage_own", "task.view_all", "task.create", "task.edit_assigned", "task.share", "routine.manage",
+  "comments.internal", "context.view", "context.edit", "updates.view", "updates.create", "reports.view",
+  "reports.create", "activity.view", "indicators.view", "documents.view", "people.view_all", "knowledge.view",
+  "assistant.use", "clients.view",
+];
+const DEFAULT_GRANTS: Record<UserRole, Permission[]> = {
+  admin: PERMISSIONS.map((p) => p.key),
+  diretoria: [...INTERNAL, "project.create", "clients.manage", "knowledge.manage"],
+  gestor: [...INTERNAL, "scope.manage", "task.edit_any"],
+  consultor: INTERNAL,
+  externo: ["task.edit_assigned"],
 };
 export const DEFAULT_ROWS: PermissionRow[] = Object.entries(DEFAULT_GRANTS).flatMap(([role, perms]) =>
   perms.map((permission) => ({ role: role as UserRole, permission, allowed: true })),
 );
 
+// Sem atalho para o Administrador: vale só o que está marcado, como no banco.
 export function permissionSet(rows: PermissionRow[], role: UserRole | undefined): Set<Permission> {
-  if (role === "admin") return new Set(PERMISSIONS.map((p) => p.key));
+  if (!role) return new Set();
   return new Set(rows.filter((r) => r.role === role && r.allowed).map((r) => r.permission));
 }

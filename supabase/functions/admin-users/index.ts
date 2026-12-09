@@ -1,5 +1,5 @@
 // Administração de usuários (login por e-mail/senha, sem cadastro aberto).
-// Único lugar que usa service_role. Só administradores ativos podem chamar.
+// Único lugar que usa service_role. Só quem tem a capacidade users.manage (perfil ativo) pode chamar.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // Chaves de API (migração, passo 3): só a chave nova "default", sem retorno às legadas.
@@ -31,7 +31,7 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const ROLES = ["admin", "gerente", "lider", "consultor", "externo"];
+const ROLES = ["admin", "diretoria", "gestor", "consultor", "externo"];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
@@ -71,12 +71,12 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL")!;
   const authHeader = req.headers.get("Authorization") ?? "";
 
-  // Identidade do chamador: client com o JWT dele; is_admin() respeita perfil ativo.
+  // Identidade do chamador: client com o JWT dele; role_can() respeita perfil ativo e a matriz de permissões.
   const caller = createClient(url, apiKey("publishable"), {
     global: { headers: { Authorization: authHeader } },
   });
-  const { data: isAdmin, error: authErr } = await caller.rpc("is_admin");
-  if (authErr || isAdmin !== true) return json({ error: "acesso restrito a administradores" }, 403);
+  const { data: canManage, error: authErr } = await caller.rpc("role_can", { perm: "users.manage" });
+  if (authErr || canManage !== true) return json({ error: "sem permissão para gerir usuários" }, 403);
 
   const admin = createClient(url, apiKey("secret"));
 

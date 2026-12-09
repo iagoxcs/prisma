@@ -28,8 +28,9 @@ Next.js (App Router) + TypeScript + Tailwind + shadcn/ui · Supabase (Auth, Post
 - Toda tela nova é verificada nos temas claro e escuro e em largura de celular.
 
 ## Convenções
-- Interface em pt-BR; usar o termo **"Líderes"**. Colunas/identificadores em inglês (`title`, `due_date`, `assignee_id`).
-- Papéis: `admin`, `gerente`, `lider`, `consultor`, `externo` (matriz em `docs/ARQUITETURA.md`).
+- Interface em pt-BR. Colunas/identificadores em inglês (`title`, `due_date`, `assignee_id`).
+- Perfis: `admin` (Administrador), `diretoria` (Diretoria), `gestor` (Gestor; no plural, **"Gestores"**), `consultor`, `externo`. "Gerente do projeto" (`manager_id`) é função no projeto, não perfil.
+- Acesso só por capacidade: `role_permissions` + `role_can(perm)` no banco e `useAuth().can(perm)` no front (catálogo em `lib/permissions.ts`, matriz em `docs/ARQUITETURA.md`). Nada de `role === "admin"` ou `is_external` como guarda; capacidade nova nasce por migração com o padrão de fábrica.
 - Datas/horas: `timestamptz` no banco; exibir em America/Sao_Paulo.
 - Dois projetos Supabase: produção (`jipaumhvkldxnmwfdmji`) e homologação (`prisma-hml`, `acdqtnquxnrirqgnygsu`). Migrações chegam aos dois só pelos workflows (homologação: push na branch `homolog`; produção: merge em `main`). Proibido `apply_migration` pelo MCP nos dois.
 - Supabase MCP: em produção, só leitura (consultas, logs, advisors, `list_migrations`). Na homologação, também `execute_sql` para dados de teste (insert, update, delete); proibido DDL (create, alter, drop, grant, policy) pelo MCP, porque o schema só muda por migração. Plan mode para schema, permissões e ai-gateway.

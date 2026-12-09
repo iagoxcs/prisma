@@ -66,7 +66,7 @@ O Discord é uma segunda identidade do **mesmo** usuário no Supabase Auth, e o 
 - **B, manual:** em `/conta/` ("Minha conta"), `linkIdentity` liga o Discord à sessão atual. Depende de `enable_manual_linking`, que em produção é o "Allow manual linking" do painel.
 - **Desvincular:** `unlinkIdentity`, bloqueado quando o Discord é a única identidade. **Quando o e-mail verificado do Discord é igual ao da conta, desvincular não impede o acesso:** o próximo "Entrar com Discord" vincula de novo pela regra A. Para tirar o acesso de alguém, desative o perfil. A RLS bloqueia o Prisma, e `profile_by_discord_id` recusa o Hermes.
 - **Retorno do OAuth:** o login volta para `/login/` (com sessão segue para `/meu-painel/`; com erro, mostra o motivo) e o vínculo volta para `/conta/`.
-- **Externos:** não veem o bloco Discord em `/conta/`, porque o assistente do Prisma é só para internos.
+- **Sem `assistant.use`** (padrão: Externo): o bloco Discord não aparece em `/conta/`, e `profile_by_discord_id` recusa o perfil.
 - **Testes em produção (12/11/2026):**
   - **Passaram:** Discord sem conta foi recusado ("Signups not allowed"), a vinculação A funcionou para dois usuários e o perfil inativo vinculado caiu em "Acesso pendente".
   - **Não executados, por decisão:** a vinculação B com e-mail diferente e o desvincular com e-mail diferente.
@@ -76,7 +76,7 @@ O Discord é uma segunda identidade do **mesmo** usuário no Supabase Auth, e o 
 
 Edge Function `supabase/functions/ai-gateway`, chamada só pelo plugin do Hermes (`verify_jwt = false`):
 - **Chamador:** cabeçalho `x-hermes-secret` igual a `HERMES_GATEWAY_SECRET`, comparado em tempo constante.
-- **Identidade:** `profile_by_discord_id(discord_user_id)`, executável só pelo `service_role`. Retorna o perfil apenas se estiver ativo e não for `externo`; se não, `403 not_linked`.
+- **Identidade:** `profile_by_discord_id(discord_user_id)`, executável só pelo `service_role`. Retorna o perfil apenas se estiver ativo e com `assistant.use`; se não, `403 not_linked`.
 - **Sessão:** link mágico gerado e verificado dentro da função, sem envio de e-mail. As consultas rodam com o JWT do usuário, então a RLS se aplica. O token não sai da função, e a sessão é encerrada (`signOut`, escopo `local`) ao fim de cada chamada.
 - **Ferramentas:** `list_projects`, `list_tasks`, `get_task`, `search_context` e `search_knowledge`. As colunas são explícitas, as buscas têm limite de 10 e os textos são cortados em 2000 caracteres.
 - **Nomes e rótulos (Onda 7):** `list_tasks` e `get_task` trazem `assignee_name` (nome do responsável, P10) e `client_owner` (responsável no cliente). `list_projects` devolve `client` e `label`, no formato "Projeto - Cliente" (P13); `get_task` e `search_context` trazem o `project` com o mesmo rótulo, e as prévias de escrita citam o projeto assim. O cliente vem de `clients(name)` com a sessão do usuário: sem cliente, ou sem a permissão `clients.view`, o rótulo é só o nome do projeto. Código puro em `supabase/functions/ai-gateway/labels.ts`, com testes em `labels.test.ts` (`deno test`).
@@ -92,7 +92,7 @@ Edge Function `supabase/functions/ai-gateway`, chamada só pelo plugin do Hermes
 - **Anexo pelo Discord (`attach_file`):** a proposta guarda nome, tamanho e SHA-256; o conteúdo (até 10 MB) só vai no `commit` e precisa bater com o hash. O upload usa a sessão do usuário, então as policies do bucket `task-attachments` se aplicam.
 
 ### Telemetria de custo da IA (O5, DP3, 23/11/2026)
-- O router da Hostinger não tem API de uso, então o custo é estimado por contagem de tokens. `ai_usage_daily` guarda chamadas e tokens (entrada, saída, leitura e escrita de cache) por dia (America/Sao_Paulo), fonte (`bot`, `transcricao`, `rotina`) e modelo. Leitura só do admin; escrita só pelo `service_role`, com `record_ai_usage` (soma atômica).
+- O router da Hostinger não tem API de uso, então o custo é estimado por contagem de tokens. `ai_usage_daily` guarda chamadas e tokens (entrada, saída, leitura e escrita de cache) por dia (America/Sao_Paulo), fonte (`bot`, `transcricao`, `rotina`) e modelo. Leitura com `audit.view`; escrita só pelo `service_role`, com `record_ai_usage` (soma atômica).
 - O plugin envia os tokens do bot e da transcrição com `record_usage` no ai-gateway (sem usuário, autenticada pelo `x-hermes-secret`, como `resume_previews`). A rotina grava os próprios tokens com `routine_record_usage` e lê o resumo do período com `routine_usage_summary` (até 62 dias). As linhas são validadas em `supabase/functions/ai-gateway/usage.ts`: até 50 por chamada, dia entre hoje−7 e hoje, contadores inteiros de 0 a 1 bilhão e o plugin não grava como `rotina`. O banco guarda só tokens; o custo em US$ sai da tabela de preços da rotina na hora do relatório.
 
 ### Arquivos no assistente (13/11/2026)
@@ -129,44 +129,42 @@ Executados no Hermes 0.23.0 (2bd378e) da VPS, com um plugin descartável (`prism
 
 ## Modelo de acesso (RLS)
 
-Helpers `security definer` (em `20261005000100_foundation.sql`) evitam recursão de RLS:
-`current_user_role()`, `has_role()`, `is_admin()`, `is_internal()`, `is_project_manager(pid)`, `is_project_member(pid)`, `can_create_in_project(pid)`, `can_see_task(tid)`, `can_edit_task(tid)`.
+Helpers `security definer` evitam recursão de RLS: `current_user_role()`, `role_can(perm)`, `role_allows(role, perm)`, `is_project_manager(pid)`, `is_project_member(pid)`, `can_create_in_project(pid)`, `can_see_task(tid)`, `can_edit_task(tid)`, `can_moderate_task(tid)`. `is_admin()`, `has_role()` e `is_internal()` existem só por compatibilidade: nenhuma policy, view ou função os usa.
 
-| Perfil | Projetos | Tarefas | Clientes |
-|---|---|---|---|
-| `admin` | Todos | Total | Total |
-| `gerente` | Cria; gerencia os seus; vê onde é membro | Total nos seus projetos | Cria/edita |
-| `lider` | Onde é membro | Cria/edita qualquer uma do projeto | Leitura |
-| `consultor` | Onde é membro | Cria; edita as atribuídas a si | Leitura |
-| `externo` | Somente onde foi incluído | Somente atribuídas ou compartilhadas; sem comentários internos | Sem acesso |
+**Perfis** (enum `user_role`, renomeado em `20261209120000_perfis_capacidades.sql`): `admin` (Administrador), `diretoria` (Diretoria, antigo `gerente`), `gestor` (Gestor, antigo `lider`), `consultor` e `externo`.
 
-A tabela acima é o **padrão de fábrica**. Desde `20261109120000_role_permissions.sql`, parte dela é configurável em Configurações → Perfis e permissões. Essa parte fica na tabela `role_permissions` (perfil × capacidade), e as policies a consultam via `role_can(perm)`.
+**Tudo é capacidade.** A tabela `role_permissions` (perfil × capacidade, 36 capacidades) decide todo acesso, e o Administrador a edita em Configurações → Perfis e permissões. As policies, as views de indicadores e as funções consultam `role_can(perm)`; sem atalho para nenhum perfil. O front lê a mesma tabela (`useAuth().can`) só para mostrar ou esconder; o banco valida de novo.
 
-**Capacidades configuráveis:**
-- `project.create`
-- `scope.manage`
-- `task.create` (cobre tarefas e relatórios)
-- `task.edit_any`
-- `task.delete`
-- `clients.view`
-- `clients.manage`
-- `knowledge.manage`
+- **Gerente do projeto** (`projects.manager_id`) é uma função no projeto, não um perfil: ele tem os poderes de gestão no próprio projeto se o perfil tiver `project.manage_own`. `project.manage_all` dá esses poderes em todos.
+- **Membro** = convidado (`project_members`), gerente do projeto ou perfil com `project.view_all`. As capacidades de tarefas e de acompanhamento valem nos projetos de que a pessoa é membro.
+- **Única trava:** `permissions.manage` do `admin` não pode ser desmarcada (trigger `role_permissions_before_update`). Também continua a regra de ao menos um administrador ativo (`admin_update_profile` e `admin-users`).
+- Padrão de fábrica (catálogo e rótulos em `lib/permissions.ts`), igual ao comportamento anterior ao P47:
 
-As capacidades de projeto valem nos projetos de que o usuário é membro.
+| Capacidade | Padrão |
+|---|---|
+| `project.view_all`, `project.manage_all`, `project.delete`, `members.manage`, `task.delete`, `task.moderate`, `clients.delete`, `settings.manage`, `users.manage`, `permissions.manage`, `audit.view` | admin |
+| `project.create`, `clients.manage`, `knowledge.manage` | admin, diretoria |
+| `scope.manage`, `task.edit_any` | admin, gestor |
+| `project.manage_own`, `task.view_all`, `task.create`, `task.share`, `routine.manage`, `comments.internal`, `context.view`, `context.edit`, `updates.view`, `updates.create`, `reports.view`, `reports.create`, `activity.view`, `indicators.view`, `documents.view`, `people.view_all`, `knowledge.view`, `assistant.use`, `clients.view` | todos menos externo |
+| `task.edit_assigned` | todos |
 
-**Regras fixas:**
-- `admin` sempre tem tudo, e `externo` nunca recebe capacidade. Um trigger bloqueia a edição dessas duas linhas, e as policies de clientes exigem também `is_internal()`.
-- O gestor do projeto (`manager_id`) tem tudo no próprio projeto.
-- A visibilidade de projetos e tarefas, os comentários internos e Configurações não passam por `role_can`.
+Onde cada capacidade age no banco:
+- Projetos: `projects_insert` (`project.create`), `projects_update` (gestão), `projects_delete` (`project.delete`), `project_members_*` (gestão ou `members.manage`).
+- Tarefas: `can_see_task` (`task.view_all`, senão atribuídas ou compartilhadas), `can_edit_task` (gestão, `task.edit_any` ou `task.edit_assigned`), `tasks_delete` (`task.delete`), `task_shares_*` (`task.share`), `task_routines_*` (`routine.manage`; leitura com `task.view_all`), `categories_*` (`scope.manage`), `comments_*` (`comments.internal` para o interno), `can_moderate_task` (`task.moderate`: comentário e anexo de outra pessoa), `tasks_lock_project` (`project.manage_all` move tarefa de projeto).
+- Acompanhamento: `project_context_entries` (`context.view`/`context.edit`), `project_updates` (`updates.view`/`updates.create`; editar e excluir com `project.manage_all`), `reports` (`reports.view`/`reports.create`; portfólio exige `project.view_all`; excluir com `project.manage_all`), `activity_log` do projeto (`activity.view`).
+- Módulos: views de indicadores (`indicators.view`), `profiles` e fotos (`people.view_all`, senão colegas de projeto), `knowledge_*` (`knowledge.view` para publicados, `knowledge.manage` para tudo), `profile_by_discord_id` (`assistant.use`). `documents.view` é só a página Documentos (os anexos seguem `can_see_task`).
+- Clientes: `clients_*` (`clients.view`, `clients.manage`, `clients.delete`).
+- Administração: `app_settings_update` (`settings.manage`), `admin_update_profile[_details]` e `admin-users` (`users.manage`), `role_permissions_update` (`permissions.manage`), `activity_log` inteiro, `ai_actions_log` de outros e `ai_usage_daily` (`audit.view`).
+- `notify_comment` só avisa de comentário interno quem tem `comments.internal` (`role_allows`).
 
-Toda alteração entra no `activity_log`.
+Toda alteração da matriz entra no `activity_log`.
 
 Pontos de atenção:
 - `profiles`: usuários só editam `name`/`job_title` (grant por coluna). Perfil/ativação: `admin_update_profile()`.
 - `notifications`: usuário só altera `read`; criação por triggers (`notify_task_assigned`, `notify_comment`) e, futuramente, `pg_cron`.
-- `ai_actions_log`: escrito pela Edge Function com `service_role`; usuário lê só o próprio, admin lê tudo.
+- `ai_actions_log`: escrito pela Edge Function com `service_role`; usuário lê só o próprio, quem tem `audit.view` lê tudo.
 - `activity_log`: trigger genérico (`log_activity`) em projects, tasks e project_members; sem policy de escrita.
-- `reports`: imutável (sem UPDATE) e versionado por trigger; portfólio (`project_id is null`) só admin.
+- `reports`: imutável (sem UPDATE) e versionado por trigger; portfólio (`project_id is null`) só com `project.view_all`.
 - Storage: caminho `{project_id}/{task_id}/{arquivo}`; a policy do objeto herda `can_see_task`.
 
 ## Limitações conhecidas (v1)
