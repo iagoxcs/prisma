@@ -220,11 +220,19 @@ export const discordGuide: LandingVideo & { readonly label: string } = {
   file: "discord_video_completo",
   label: "Guia rápido",
   title: "Agente Prisma no Discord",
-  description: "O conteúdo das cinco pílulas em um único vídeo, para quem está chegando ao servidor.",
+  description: "O conteúdo das pílulas 1 a 5 em um único vídeo, para quem está chegando ao servidor.",
   duration: "02:15",
 };
 
+/** Pílulas do Discord. A lista começa na Pílula 0 (conta e servidor), e os cards numeram a partir de 00. */
 export const discordVideos: readonly LandingVideo[] = [
+  {
+    id: "v-discord-0",
+    file: "discord_pilula00_conta_e_servidor",
+    title: "Crie sua conta e entre no servidor",
+    description: "E-mail corporativo, convite e mensagens diretas.",
+    duration: "01:33",
+  },
   {
     id: "v-discord-1",
     file: "discord_pilula01_primeiros_passos",
@@ -259,6 +267,13 @@ export const discordVideos: readonly LandingVideo[] = [
     title: "Como usar uma skill",
     description: "Na mensagem direta e nos canais.",
     duration: "01:09",
+  },
+  {
+    id: "v-discord-6",
+    file: "discord_pilula06_o_que_chega_sozinho",
+    title: "O que chega sozinho",
+    description: "Resumos, tarefas e avisos, sem ninguém pedir.",
+    duration: "01:21",
   },
 ];
 

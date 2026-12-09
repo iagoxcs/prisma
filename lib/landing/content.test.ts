@@ -28,10 +28,10 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
 }
 
 describe("vídeos", () => {
-  it("tem 8 vídeos do Prisma, 1 guia e 5 pílulas do Discord", () => {
+  it("tem 8 vídeos do Prisma, 1 guia e 7 pílulas do Discord (0 a 6)", () => {
     expect(prismaVideos).toHaveLength(8);
     expect(discordGuide.file).toBe("discord_video_completo");
-    expect(discordVideos).toHaveLength(5);
+    expect(discordVideos).toHaveLength(7);
   });
 
   it("ids e arquivos são únicos", () => {
