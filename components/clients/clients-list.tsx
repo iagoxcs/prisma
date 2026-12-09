@@ -13,13 +13,13 @@ import type { Client } from "@/types/domain";
 
 // Cadastro de clientes (aba Clientes de Configurações).
 export function ClientsList() {
-  const { can, profile } = useAuth();
+  const { can } = useAuth();
   const [clients, setClients] = useState<Client[]>([]);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const canWrite = can("clients.manage");
   // Exclusão só para admin: é a regra do RLS (clients_delete usa is_admin()).
-  const canDelete = profile?.role === "admin";
+  const canDelete = can("clients.delete");
   const [removing, setRemoving] = useState<Client | null>(null);
   const [busy, setBusy] = useState(false);
 

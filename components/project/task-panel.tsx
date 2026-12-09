@@ -51,12 +51,15 @@ function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
 }
 
+/** Ações da tarefa que dependem do perfil: excluir, remover anexo de outra pessoa, comentário interno. */
+export type TaskPowers = { delete: boolean; moderate: boolean; internalComments: boolean };
+
 export function TaskPanel({
   taskId,
   task,
   categories,
   people,
-  isExternal,
+  powers,
   readOnly = false,
   onClose,
   onChanged,
@@ -65,7 +68,8 @@ export function TaskPanel({
   task: Task | undefined;
   categories: Category[];
   people: Person[];
-  isExternal: boolean;
+  /** O que o perfil pode nesta tarefa (capacidades, calculadas pela página do projeto). Só UX: a RLS decide. */
+  powers: TaskPowers;
   /** Projeto arquivado (E6): tudo desligado, exceto ler, baixar e pré-visualizar anexos. */
   readOnly?: boolean;
   onClose: () => void;
@@ -157,16 +161,16 @@ export function TaskPanel({
             {readOnly && <p className="text-sm text-muted-foreground">Projeto arquivado: a tarefa fica só para consulta.</p>}
             {/* fieldset disabled desliga de uma vez campos e checklist do projeto arquivado. */}
             <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-7 border-0 p-0">
-              <Details key={taskId} task={task} categories={categories} people={people} onChanged={onChanged} onClose={onClose} saverRef={saverRef} />
+              <Details key={taskId} task={task} categories={categories} people={people} canDelete={powers.delete} onChanged={onChanged} onClose={onClose} saverRef={saverRef} />
               <div id="checklist" className="scroll-mt-28">
                 <Checklist taskId={taskId} />
               </div>
             </fieldset>
             <div id="anexos" className="scroll-mt-28">
-              <Attachments taskId={taskId} projectId={task.project_id} readOnly={readOnly} />
+              <Attachments taskId={taskId} projectId={task.project_id} canModerate={powers.moderate} readOnly={readOnly} />
             </div>
             <div id="comentarios" className="scroll-mt-28">
-              <Comments taskId={taskId} isExternal={isExternal} readOnly={readOnly} />
+              <Comments taskId={taskId} canInternal={powers.internalComments} readOnly={readOnly} />
             </div>
           </aside>
         </div>,
@@ -223,6 +227,7 @@ function Details({
   task,
   categories,
   people,
+  canDelete,
   onChanged,
   onClose,
   saverRef,
@@ -230,6 +235,7 @@ function Details({
   task: Task;
   categories: Category[];
   people: Person[];
+  canDelete: boolean;
   onChanged: () => void;
   onClose: () => void;
   saverRef: RefObject<SaverHandle | null>;
@@ -342,7 +348,9 @@ function Details({
       {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SaveStatus state={autosave.state} error={autosave.error} invalidText="Informe o título para salvar." />
-        <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>Excluir tarefa</Button>
+        {canDelete && (
+          <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>Excluir tarefa</Button>
+        )}
       </div>
       <ConfirmDialog
         open={confirmDelete}
@@ -423,7 +431,7 @@ function Checklist({ taskId }: { taskId: string }) {
   );
 }
 
-function Attachments({ taskId, projectId, readOnly }: { taskId: string; projectId: string; readOnly: boolean }) {
+function Attachments({ taskId, projectId, canModerate, readOnly }: { taskId: string; projectId: string; canModerate: boolean; readOnly: boolean }) {
   const { profile } = useAuth();
   const canCategorize = useCanCategorize();
   const list = useQuery<Attachment[]>(
@@ -507,7 +515,7 @@ function Attachments({ taskId, projectId, readOnly }: { taskId: string; projectI
                 />
               </span>
               <span className="num text-xs">{formatSize(a.size_bytes)}</span>
-              {profile && !profile.is_external && !readOnly && (
+              {profile && (a.uploaded_by === profile.id || canModerate) && !readOnly && (
                 <Button variant="ghost" size="icon-sm" aria-label={`Remover anexo ${a.file_name}`} className="hover:text-destructive" onClick={() => remove(a)}>
                   <X strokeWidth={1.75} />
                 </Button>
@@ -542,7 +550,7 @@ function Attachments({ taskId, projectId, readOnly }: { taskId: string; projectI
   );
 }
 
-function Comments({ taskId, isExternal, readOnly }: { taskId: string; isExternal: boolean; readOnly: boolean }) {
+function Comments({ taskId, canInternal, readOnly }: { taskId: string; canInternal: boolean; readOnly: boolean }) {
   const list = useQuery<TaskComment[]>(
     () =>
       getSupabase()
@@ -590,9 +598,9 @@ function Comments({ taskId, isExternal, readOnly }: { taskId: string; isExternal
         <form onSubmit={add} className="space-y-2">
           <textarea aria-label="Novo comentário" placeholder="Escreva um comentário" required rows={2} className={TEXTAREA_CLASS} value={body} onChange={(e) => setBody(e.target.value)} />
           <div className="flex items-center justify-between gap-2">
-            {!isExternal ? (
+            {canInternal ? (
               <label className="flex min-h-11 items-center gap-2 text-[0.8125rem]">
-                <input type="checkbox" className="size-4 accent-primary" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Interno (oculto para externos)
+                <input type="checkbox" className="size-4 accent-primary" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Interno (só para quem vê comentários internos)
               </label>
             ) : (
               <span />

@@ -21,7 +21,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { PrismaMark, PrismaWordmark } from "@/components/brand/prisma-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
-import type { Permission } from "@/lib/permissions";
+import { SETTINGS_PERMS, type Permission } from "@/lib/permissions";
 import { PANEL_ROUTE } from "@/lib/routes";
 import { ORG_NAME } from "@/lib/settings";
 import { useStoredFlag } from "@/lib/use-stored-flag";
@@ -32,11 +32,11 @@ const NAV = [
   { href: PANEL_ROUTE, label: "Meu painel", icon: LayoutDashboard },
   { href: "/projetos/", label: "Projetos", icon: Briefcase },
   { href: "/cronograma/", label: "Cronograma", icon: CalendarRange },
-  { href: "/indicadores/", label: "Indicadores", icon: ChartColumn, internalOnly: true },
-  { href: "/documentos/", label: "Documentos", icon: FileText, internalOnly: true },
+  { href: "/indicadores/", label: "Indicadores", icon: ChartColumn, perms: ["indicators.view"] },
+  { href: "/documentos/", label: "Documentos", icon: FileText, perms: ["documents.view"] },
   // Conhecimento e Clientes são abas de Configurações; Notificações fica só no sino do topo.
-  { href: "/configuracoes/", label: "Configurações", icon: Settings, internalOnly: true },
-] as { href: string; label: string; icon: typeof Settings; internalOnly?: boolean; adminOnly?: boolean; perm?: Permission }[];
+  { href: "/configuracoes/", label: "Configurações", icon: Settings, perms: SETTINGS_PERMS },
+] as { href: string; label: string; icon: typeof Settings; perms?: readonly Permission[] }[];
 
 // O gate é só UX: a segurança real é o RLS no banco.
 export function AppShell({ children }: { children: ReactNode }) {
@@ -100,9 +100,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const items = NAV.filter(
-    (i) => (!i.internalOnly || !profile.is_external) && (!i.adminOnly || profile.role === "admin") && (!i.perm || can(i.perm)),
-  );
+  // Item aparece se o perfil tem ao menos uma das capacidades (Configurações: qualquer aba).
+  const items = NAV.filter((i) => !i.perms || i.perms.some(can));
   // A página de um projeto (/projeto/?id=) pertence a "Projetos"; Conhecimento e Clientes, a "Configurações".
   const section = pathname.startsWith("/projeto/")
     ? "/projetos/"

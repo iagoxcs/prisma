@@ -9,13 +9,14 @@ import { Label } from "@/components/ui/label";
 import { getSupabase } from "@/lib/supabase/client";
 import { dateTime } from "@/lib/format";
 import { MSG_ERROR, MSG_OK, ROW_LIST, SELECT_CLASS } from "@/lib/ui";
+import { ROLE_ORDER } from "@/lib/permissions";
 import { useQuery } from "@/lib/use-query";
 import { ROLE_LABEL, type Profile, type UserRole } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAvatarUrls } from "@/lib/avatar";
 
-const ROLES = Object.keys(ROLE_LABEL) as UserRole[];
+const ROLES = ROLE_ORDER;
 
 interface AuthInfo {
   id: string;
@@ -89,7 +90,7 @@ export function UsersTab() {
     }
   }
 
-  // Exclusão definitiva pela Edge Function (só admin; ela recusa a própria conta e o último admin ativo).
+  // Exclusão definitiva pela Edge Function (users.manage; ela recusa a própria conta e o último admin ativo).
   async function remove() {
     if (!removing) return;
     const u = removing;

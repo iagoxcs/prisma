@@ -94,17 +94,17 @@ function Section({ id, title, count, children }: { id: string; title: string; co
 }
 
 export default function DashboardPage() {
-  const { profile } = useAuth();
-  // Perfil ausente/inativo já é barrado pelo AppShell ("Acesso pendente").
-  const external = profile?.role === "externo" || !!profile?.is_external;
+  const { profile, can } = useAuth();
+  // Perfil ausente/inativo já é barrado pelo AppShell ("Acesso pendente"). Os números do topo são indicadores.
+  const noIndicators = !can("indicators.view");
   const today = todayISO();
   const limit = addDays(today, 7);
 
-  // Indicador consolidado: oculto para externo (RF-22/25), então nem é consultado.
+  // Indicador consolidado: oculto sem indicators.view (RF-22/25), então nem é consultado.
   const scope = useProjectScope();
   const projects = useQuery<number>(
     () =>
-      external
+      noIndicators
         ? Promise.resolve({ data: 0, error: null })
         : !scope.ready
           ? waitScope()
@@ -113,7 +113,7 @@ export default function DashboardPage() {
             .neq("status", "cancelado")
             .is("archived_at", null)
             .then(({ count, error }) => ({ data: error ? null : (count ?? 0), error })),
-    [external, scope.key],
+    [noIndicators, scope.key],
   );
 
   const tasks = useQuery<{ rows: MyTask[]; total: number }>(
@@ -158,14 +158,14 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <h1>Olá{profile?.name ? `, ${profile.name}` : ""}</h1>
-      {!external && (
+      {!noIndicators && (
         <dl className="grid gap-4 sm:grid-cols-3">
           <Kpi label="Projetos em aberto" value={projects.data} loading={projects.loading} error={!!projects.error} />
           <Kpi label="Minhas atrasadas" value={overdue} loading={tasks.loading} error={!!tasks.error} warn={!!overdue} />
           <Kpi label="Minhas para hoje" value={taskCount("Hoje")} loading={tasks.loading} error={!!tasks.error} />
         </dl>
       )}
-      {!external && projects.error && !projects.loading && (
+      {!noIndicators && projects.error && !projects.loading && (
         <ErrorState what="a contagem de projetos" detail={projects.error} onRetry={projects.reload} />
       )}
 

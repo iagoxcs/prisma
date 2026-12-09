@@ -12,20 +12,22 @@ import { Select } from "@/components/ui/select";
 const NO_PERMISSION = "Você não tem permissão para categorizar este documento.";
 export const DOC_CATEGORIES = Object.keys(DOC_CATEGORY_LABEL) as DocCategory[];
 
-// Quem pode categorizar: quem enviou ou o gerente do projeto (admin sempre). Só UX: a RLS decide.
+// Quem pode categorizar (espelha can_moderate_task): quem enviou, quem gere o projeto (qualquer um, ou o de que é o
+// gerente) ou quem tem task.moderate. Só UX: a RLS decide.
 export function useCanCategorize() {
-  const { profile } = useAuth();
-  const isAdmin = profile?.role === "admin";
+  const { profile, can } = useAuth();
+  const any = can("project.manage_all") || can("task.moderate");
+  const own = can("project.manage_own");
   const managed = useQuery<{ id: string }[]>(
     () =>
-      profile && !isAdmin && !profile.is_external
+      profile && !any && own
         ? getSupabase().from("projects").select("id").eq("manager_id", profile.id)
         : Promise.resolve({ data: [], error: null }),
-    [profile?.id, isAdmin],
+    [profile?.id, any, own],
   );
   const ids = new Set((managed.data ?? []).map((p) => p.id));
   return (projectId: string, uploadedBy: string | null) =>
-    !!profile && (isAdmin || uploadedBy === profile.id || ids.has(projectId));
+    !!profile && (any || uploadedBy === profile.id || ids.has(projectId));
 }
 
 // Categoria de um anexo: seletor para quem pode editar, texto para os demais.

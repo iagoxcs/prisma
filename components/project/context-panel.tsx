@@ -40,7 +40,8 @@ async function fetchBody(id: string) {
 
 // Transcrições, atas e anotações do projeto. Só internos membros (RLS); a aba já é oculta para externos.
 // readOnly (projeto arquivado, E6): só consulta; o banco também recusa a escrita.
-export function ContextPanel({ projectId, isManager, readOnly = false }: { projectId: string; isManager: boolean; readOnly?: boolean }) {
+// canAdd = context.edit: registrar e editar o que registrou. O gerente do projeto edita e exclui qualquer registro.
+export function ContextPanel({ projectId, isManager, canAdd, readOnly = false }: { projectId: string; isManager: boolean; canAdd: boolean; readOnly?: boolean }) {
   const { profile } = useAuth();
   const [termInput, setTermInput] = useState("");
   const [term, setTerm] = useState("");
@@ -71,7 +72,7 @@ export function ContextPanel({ projectId, isManager, readOnly = false }: { proje
 
   const rows = list.data?.rows ?? [];
   const total = list.data?.total ?? 0;
-  const canChange = (e: Entry) => !readOnly && (isManager || (!!profile && e.created_by === profile.id));
+  const canChange = (e: Entry) => !readOnly && (isManager || (canAdd && !!profile && e.created_by === profile.id));
 
   async function startEdit(e: Entry) {
     setError(null);
@@ -129,7 +130,7 @@ export function ContextPanel({ projectId, isManager, readOnly = false }: { proje
             <option key={k} value={k}>{CONTEXT_KIND_LABEL[k]}</option>
           ))}
         </Select>
-        {!readOnly && !creating && !editing && (
+        {!readOnly && canAdd && !creating && !editing && (
           <Button type="button" onClick={() => setCreating(true)}>
             <Plus strokeWidth={1.75} aria-hidden /> Novo registro
           </Button>

@@ -9,34 +9,21 @@ import { AuditTab } from "@/components/settings/audit-tab";
 import { GeneralTab } from "@/components/settings/general-tab";
 import { PermissionsTab } from "@/components/settings/permissions-tab";
 import { UsersTab } from "@/components/settings/users-tab";
-import type { Permission } from "@/lib/permissions";
+import { SETTINGS_TABS } from "@/lib/permissions";
 import { SEGMENTED, SEGMENT_ITEM } from "@/lib/ui";
 
-// Quem vê cada aba (só UX: a regra real é o RLS). Conhecimento: internos. Clientes: clients.view. O resto: admin.
-const TABS = [
-  { id: "conhecimento", label: "Conhecimento" },
-  { id: "clientes", label: "Clientes", perm: "clients.view" },
-  { id: "geral", label: "Parâmetros", adminOnly: true },
-  { id: "usuarios", label: "Usuários", adminOnly: true },
-  { id: "permissoes", label: "Perfis e permissões", adminOnly: true },
-  { id: "auditoria", label: "Auditoria", adminOnly: true },
-] as const satisfies readonly { id: string; label: string; perm?: Permission; adminOnly?: boolean }[];
-type TabId = (typeof TABS)[number]["id"];
+// Cada aba abre com a sua capacidade (só UX: a regra real é o RLS). Conhecimento também para quem gere a base.
+type TabId = (typeof SETTINGS_TABS)[number]["id"];
 
 // Módulo de configurações: base de conhecimento, clientes, parâmetros e gestão de usuários.
 // A aba fica na URL (?tab=) para o "voltar" de um item da base cair no lugar certo.
 function Configuracoes() {
-  const { profile, can } = useAuth();
+  const { can } = useAuth();
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
 
-  const visible = TABS.filter(
-    (t) =>
-      !profile?.is_external &&
-      (!("adminOnly" in t) || profile?.role === "admin") &&
-      (!("perm" in t) || can(t.perm)),
-  );
+  const visible = SETTINGS_TABS.filter((t) => can(t.perm) || (t.id === "conhecimento" && can("knowledge.manage")));
   if (visible.length === 0) return <p className="text-sm">Acesso restrito.</p>;
 
   const requested = params.get("tab");
