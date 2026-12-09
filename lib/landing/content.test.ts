@@ -61,14 +61,14 @@ describe("vídeos", () => {
     for (const v of prismaVideos) expect(lucide[v.icon as keyof typeof lucide], v.icon).toBeDefined();
   });
 
-  it("nenhum vídeo acima de 6 MB e a pasta abaixo de 40 MB", () => {
+  it("nenhum vídeo acima de 6 MB e a pasta abaixo de 45 MB", () => {
     let total = 0;
     for (const name of readdirSync(VIDEOS_DIR)) {
       const size = statSync(join(VIDEOS_DIR, name)).size;
       expect(size, name).toBeLessThanOrEqual(6 * MB);
       total += size;
     }
-    expect(total).toBeLessThan(40 * MB);
+    expect(total).toBeLessThan(45 * MB);
   });
 });
 

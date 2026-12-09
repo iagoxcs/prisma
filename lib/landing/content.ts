@@ -258,8 +258,8 @@ export const discordVideos: readonly LandingVideo[] = [
     id: "v-discord-4",
     file: "discord_pilula04_arquivos_e_audio",
     title: "Arquivos e áudio",
-    description: "O assistente lê documentos e ouve pedidos.",
-    duration: "00:32",
+    description: "Lê e gera arquivos, anexa na tarefa e ouve pedidos.",
+    duration: "01:42",
   },
   {
     id: "v-discord-5",
