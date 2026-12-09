@@ -10,7 +10,7 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-0000000001a2', 'gerente-org@teste.local', '{"name":"Gerente"}'),
   ('00000000-0000-0000-0000-0000000001a3', 'consultor-org@teste.local', '{"name":"Consultor"}');
 update public.profiles set active = true, role = case id
-  when '00000000-0000-0000-0000-0000000001a2' then 'gerente'
+  when '00000000-0000-0000-0000-0000000001a2' then 'diretoria'
   else 'consultor' end::public.user_role
 where id in ('00000000-0000-0000-0000-0000000001a2', '00000000-0000-0000-0000-0000000001a3');
 

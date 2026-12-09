@@ -15,7 +15,7 @@ insert into auth.users (id, email, raw_user_meta_data) values
 
 update public.profiles set active = true, role = case id
   when '00000000-0000-0000-0000-0000000000a1' then 'admin'
-  else 'gerente' end::public.user_role
+  else 'diretoria' end::public.user_role
 where id::text like '00000000-0000-0000-0000-0000000000a%';
 
 insert into public.projects (id, name, manager_id, status) values

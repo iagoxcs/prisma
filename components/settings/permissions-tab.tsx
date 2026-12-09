@@ -3,19 +3,25 @@
 import { useState } from "react";
 import { Check, Lock, Minus } from "lucide-react";
 import { ErrorState } from "@/components/ui/error-state";
-import { LOCKED_ROLES, PERMISSIONS, ROLE_ORDER, type Permission, type PermissionRow } from "@/lib/permissions";
+import { PERMISSIONS, ROLE_ORDER, type Permission, type PermissionRow } from "@/lib/permissions";
 import { getSupabase } from "@/lib/supabase/client";
 import { MSG_ERROR } from "@/lib/ui";
 import { useQuery } from "@/lib/use-query";
 import { ROLE_LABEL, type UserRole } from "@/types/domain";
 
+// Transição (P47a): o banco já libera as colunas Administrador e Externo; a fatia B do P47 reescreve esta tela.
+const LOCKED_ROLES: Partial<Record<UserRole, string>> = {
+  admin: "O Administrador sempre tem todas as permissões",
+  externo: "Externos não recebem permissões internas",
+};
+
 // Regras estruturais: não configuráveis (abririam dados internos a externos ou dariam poder de administrador).
 const FIXED: { label: string; allowed: UserRole[]; note?: string }[] = [
   { label: "Ver todos os projetos", allowed: ["admin"] },
-  { label: "Ver projetos em que participa", allowed: ["gerente", "lider", "consultor", "externo"], note: "Externo: só os convidados" },
-  { label: "Tudo no próprio projeto (membros, status, escopos, tarefas)", allowed: ["admin", "gerente"], note: "Gerente: nos projetos que gerencia" },
-  { label: "Editar as tarefas atribuídas a si", allowed: ["admin", "gerente", "lider", "consultor", "externo"] },
-  { label: "Comentários internos (criar e ver)", allowed: ["admin", "gerente", "lider", "consultor"] },
+  { label: "Ver projetos em que participa", allowed: ["diretoria", "gestor", "consultor", "externo"], note: "Externo: só os convidados" },
+  { label: "Tudo no próprio projeto (membros, status, escopos, tarefas)", allowed: ["admin", "diretoria"], note: "Diretoria: nos projetos que gerencia" },
+  { label: "Editar as tarefas atribuídas a si", allowed: ["admin", "diretoria", "gestor", "consultor", "externo"] },
+  { label: "Comentários internos (criar e ver)", allowed: ["admin", "diretoria", "gestor", "consultor"] },
   { label: "Configurações, usuários e auditoria", allowed: ["admin"] },
 ];
 

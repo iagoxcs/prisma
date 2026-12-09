@@ -16,7 +16,7 @@ insert into auth.users (id, email, raw_user_meta_data) values
 
 update public.profiles set active = true, role = case id
   when '00000000-0000-0000-0000-0000000000a1' then 'admin'
-  when '00000000-0000-0000-0000-0000000000a2' then 'gerente'
+  when '00000000-0000-0000-0000-0000000000a2' then 'diretoria'
   else 'consultor' end::public.user_role
 where id::text like '00000000-0000-0000-0000-0000000000a%';
 

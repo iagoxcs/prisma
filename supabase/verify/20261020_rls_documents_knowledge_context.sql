@@ -18,7 +18,7 @@ insert into auth.users (id, email, raw_user_meta_data) values
 
 update public.profiles set active = true, role = case id
   when '00000000-0000-0000-0000-0000000000a1' then 'admin'
-  when '00000000-0000-0000-0000-0000000000a2' then 'gerente'
+  when '00000000-0000-0000-0000-0000000000a2' then 'diretoria'
   when '00000000-0000-0000-0000-0000000000a3' then 'consultor'
   when '00000000-0000-0000-0000-0000000000a4' then 'consultor'
   else 'externo' end::public.user_role
