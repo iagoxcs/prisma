@@ -26,7 +26,7 @@ const MD_EXT = acceptFor(["md", "txt", "docx", "pdf", "html"]).split(",");
 // "Processos, BPM , processos" → ["processos", "bpm"]
 const parseTags = (raw: string) => [...new Set(raw.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
 
-// Edição de item (admin/gerente). A RLS é a regra real: update sem linha devolvida = sem permissão.
+// Edição de item (knowledge.manage). A RLS é a regra real: update sem linha devolvida = sem permissão.
 // Metodologia e conhecimento organizacional: conteúdo em Markdown (importado de .md). Modelo: metodologia de
 // origem + planilha de fases.
 export function KnowledgeEditor({

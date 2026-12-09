@@ -25,6 +25,7 @@ import { categoryColor, OVERDUE_BADGE, PROJECT_STATUS_COLOR, TASK_STATUS_COLOR }
 import { MSG_ERROR, SEGMENTED, SEGMENT_ITEM, SELECT_CLASS } from "@/lib/ui";
 import { useAutosave } from "@/lib/use-autosave";
 import { useQuery } from "@/lib/use-query";
+import { isProjectManager, type Permission } from "@/lib/permissions";
 import { SaveStatus } from "@/components/ui/save-status";
 import { cn } from "@/lib/utils";
 import { isOpenTask, PROJECT_STATUS_LABEL, todayISO, type Category, type Client, type Person, type Project, type ProjectStatus, type Task } from "@/types/domain";
@@ -44,9 +45,13 @@ const TABS: { id: Tab; label: string }[] = [
 const DEFAULT_TAB: Tab = "quadro";
 const TASK_COLS = "id, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position, routine_id, concluded_at";
 
-// Rotinas, Contexto e Escopos são só da equipe interna.
-const INTERNAL_TABS: Tab[] = ["rotinas", "contexto", "escopos"];
-const tabsFor = (isExternal: boolean) => TABS.filter((t) => !(isExternal && INTERNAL_TABS.includes(t.id)));
+// Abas que dependem de capacidade (as demais aparecem para todo membro). Rotinas: a leitura pede task.view_all.
+const TAB_PERMS: Partial<Record<Tab, Permission[]>> = {
+  rotinas: ["task.view_all"],
+  contexto: ["context.view"],
+  escopos: ["task.view_all", "scope.manage"],
+};
+const tabsFor = (can: (perm: Permission) => boolean) => TABS.filter((t) => TAB_PERMS[t.id]?.some(can) ?? true);
 const tabId = (t: Tab) => `projeto-tab-${t}`;
 const panelId = (t: Tab) => `projeto-painel-${t}`;
 
@@ -59,7 +64,7 @@ function ProjetoDetalhe() {
   const taskParam = params.get("task");
   const { profile, can } = useAuth();
   const rawTab = params.get("tab");
-  const allowedTabs = tabsFor(profile?.is_external ?? false);
+  const allowedTabs = tabsFor(can);
   const tab = allowedTabs.find((t) => t.id === rawTab)?.id ?? DEFAULT_TAB;
   const [editing, setEditing] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -162,11 +167,19 @@ function ProjetoDetalhe() {
   const p = project.data;
   if (!p || !profile) return <p className="text-sm">Projeto não encontrado ou sem acesso.</p>;
 
-  const isManager = profile.role === "admin" || p.manager_id === profile.id;
+  // Poderes de gerente: qualquer projeto (project.manage_all) ou o de que é o gerente (project.manage_own).
+  const isManager = isProjectManager(can, profile.id, p.manager_id);
   // E6: arquivado é só leitura (o banco recusa a escrita); a tela só consulta até desarquivar.
   const archived = !!p.archived_at;
   const canEdit = isManager && !archived;
+  const canManageMembers = !archived && (isManager || can("members.manage"));
   const canManageScopes = !archived && (isManager || can("scope.manage"));
+  const canDeleteTasks = !archived && (isManager || can("task.delete"));
+  const taskPowers = {
+    delete: canDeleteTasks,
+    moderate: isManager || can("task.moderate"),
+    internalComments: can("comments.internal"),
+  };
   const overdue = !!p.end_date && p.end_date < todayISO() && p.status !== "concluido" && p.status !== "cancelado";
 
   return (
@@ -186,11 +199,11 @@ function ProjetoDetalhe() {
             {overdue && <span className={cn("num rounded-md px-2.5 py-0.5 text-xs", OVERDUE_BADGE)}>vencido {shortDate(p.end_date!)}</span>}
           </div>
         </div>
-        {isManager && (
+        {(isManager || can("project.delete")) && (
           <div className="flex flex-wrap gap-2">
-            {profile.role === "admin" && <DeleteProjectButton project={p} onDeleted={() => router.replace("/projetos/")} />}
-            <ArchiveProjectButton project={p} onChanged={project.reload} />
-            {!archived && (
+            {can("project.delete") && <DeleteProjectButton project={p} onDeleted={() => router.replace("/projetos/")} />}
+            {isManager && <ArchiveProjectButton project={p} onChanged={project.reload} />}
+            {isManager && !archived && (
               <Button type="button" variant="outline" aria-expanded={editing} aria-controls="project-editor" onClick={() => setEditing((v) => !v)}>
                 Editar projeto
                 <ChevronDown strokeWidth={1.75} aria-hidden className={cn("transition-transform duration-150 motion-reduce:transition-none", editing && "rotate-180")} />
@@ -248,7 +261,7 @@ function ProjetoDetalhe() {
             tasks={tasks.data ?? []}
             categories={categories.data ?? []}
             people={people.data ?? []}
-            canCreate={!profile.is_external && !archived}
+            canCreate={!archived && (isManager || can("task.create"))}
             canManageScopes={canManageScopes}
             readOnly={archived}
             onOpen={setOpenId}
@@ -261,8 +274,8 @@ function ProjetoDetalhe() {
             categories={categories.data ?? []}
             people={people.data ?? []}
             onOpen={setOpenId}
-            canSelect={!profile.is_external && !archived}
-            canBulkDelete={profile.role === "admin" && !archived}
+            canSelect={!archived && (isManager || can("task.edit_any") || can("task.edit_assigned"))}
+            canBulkDelete={canDeleteTasks}
             onChanged={tasks.reload}
           />
         )}
@@ -272,7 +285,7 @@ function ProjetoDetalhe() {
             projectId={id}
             categories={categories.data ?? []}
             people={people.data ?? []}
-            canManage={!archived && (isManager || can("task.create"))}
+            canManage={!archived && (isManager || can("routine.manage"))}
           />
         )}
         {tab === "documentos" &&
@@ -282,8 +295,8 @@ function ProjetoDetalhe() {
           ) : (
             <DocumentIndex projectId={id} />
           ))}
-        {tab === "contexto" && <ContextPanel projectId={id} isManager={isManager} readOnly={archived} />}
-        {tab === "membros" && <MembersPanel projectId={id} managerId={p.manager_id} canManage={canEdit} onChanged={people.reload} />}
+        {tab === "contexto" && <ContextPanel projectId={id} isManager={isManager} canAdd={can("context.edit")} readOnly={archived} />}
+        {tab === "membros" && <MembersPanel projectId={id} managerId={p.manager_id} canManage={canManageMembers} onChanged={people.reload} />}
         {tab === "escopos" && <CategoriesPanel projectId={id} categories={categories.data ?? []} canManage={canManageScopes} onChanged={categories.reload} />}
       </div>
 
@@ -293,7 +306,7 @@ function ProjetoDetalhe() {
           task={(tasks.data ?? []).find((t) => t.id === activeTaskId)}
           categories={categories.data ?? []}
           people={people.data ?? []}
-          isExternal={profile.is_external}
+          powers={taskPowers}
           readOnly={archived}
           onClose={() => {
             setOpenId(null);
@@ -372,7 +385,7 @@ function DeleteProjectButton({ project, onDeleted }: { project: Project; onDelet
   );
 }
 
-// E6: arquivar e desarquivar (admin e gerente do projeto, pela policy projects_update). Data e autor vêm do banco;
+// E6: arquivar e desarquivar (quem tem poderes de gerente no projeto, pela policy projects_update). Data e autor vêm do banco;
 // o arquivado sai das listas, avisos, rotinas e do assistente, e fica só leitura até desarquivar.
 function ArchiveProjectButton({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const archived = !!project.archived_at;

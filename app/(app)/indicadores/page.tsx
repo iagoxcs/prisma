@@ -40,76 +40,77 @@ const ROW_CAP = 1000; // teto padrão do PostgREST: acima disso a soma pode esta
 type NameRow = { id: string; name: string };
 
 export default function IndicatorsPage() {
-  const { profile } = useAuth();
-  const external = profile?.role === "externo" || !!profile?.is_external;
-  // Admin: por padrão, só os projetos de que participa ("Mostrar todos" em Projetos libera o portfólio).
+  const { profile, can } = useAuth();
+  // Sem indicators.view a tela nem consulta (a barreira real são as views: 0 linhas).
+  const blocked = !can("indicators.view");
+  // Quem vê o portfólio inteiro: por padrão, só os projetos de que participa ("Mostrar todos" em Projetos libera).
   const pscope = useProjectScope();
-  const scopeLabel = pscope.isAdmin ? (pscope.ids ? "Projetos de que você participa" : "Portfólio completo") : "Projetos que você acessa";
+  const scopeLabel = pscope.seesAll ? (pscope.ids ? "Projetos de que você participa" : "Portfólio completo") : "Projetos que você acessa";
   const today = todayISO();
   const firstWeek = lastWeeks(today)[0];
 
-  // Cada view falha de forma independente. Externo não consulta (a barreira real é o RLS: 0 linhas).
+  // Cada view falha de forma independente.
   const progress = useQuery<ProgressRow[]>(
     () =>
-      external
+      blocked
         ? Promise.resolve({ data: [], error: null })
         : !pscope.ready
           ? waitScope()
           : inScope(getSupabase().from("project_progress").select("total, done, overdue"), pscope.ids),
-    [external, pscope.key],
+    [blocked, pscope.key],
   );
   const adherence = useQuery<AdherenceRow[]>(
     () =>
-      external
+      blocked
         ? Promise.resolve({ data: [], error: null })
         : !pscope.ready
           ? waitScope()
           : inScope(getSupabase().from("deadline_adherence").select("done_total, done_on_time"), pscope.ids),
-    [external, pscope.key],
+    [blocked, pscope.key],
   );
   const leadTime = useQuery<LeadTimeRow[]>(
     () =>
-      external
+      blocked
         ? Promise.resolve({ data: [], error: null })
         : !pscope.ready
           ? waitScope()
           : inScope(getSupabase().from("task_lead_time").select("tasks_done, avg_days"), pscope.ids),
-    [external, pscope.key],
+    [blocked, pscope.key],
   );
   const throughput = useQuery<ThroughputRow[]>(
     () =>
-      external
+      blocked
         ? Promise.resolve({ data: [], error: null })
         : !pscope.ready
           ? waitScope()
           : inScope(getSupabase().from("task_throughput_weekly").select("week_start, done_count"), pscope.ids).gte("week_start", firstWeek),
-    [external, pscope.key, firstWeek],
+    [blocked, pscope.key, firstWeek],
   );
   const workload = useQuery<WorkloadRow[]>(
     () =>
-      external
+      blocked
         ? Promise.resolve({ data: [], error: null })
         : !pscope.ready
           ? waitScope()
           : inScope(getSupabase().from("workload_by_assignee").select("assignee_id, open_count, overdue_count"), pscope.ids),
-    [external, pscope.key],
+    [blocked, pscope.key],
   );
   const scope = useQuery<ScopeRow[]>(
     () =>
-      external
+      blocked
         ? Promise.resolve({ data: [], error: null })
         : !pscope.ready
           ? waitScope()
           : inScope(getSupabase().from("scope_distribution").select("category_id, status, task_count"), pscope.ids),
-    [external, pscope.key],
+    [blocked, pscope.key],
   );
   const people = useQuery<NameRow[]>(
-    () => (external ? Promise.resolve({ data: [], error: null }) : getSupabase().from("profiles").select("id, name")),
-    [external],
+    () => (blocked ? Promise.resolve({ data: [], error: null }) : getSupabase().from("profiles").select("id, name")),
+    [blocked],
   );
   const categories = useQuery<NameRow[]>(
-    () => (external ? Promise.resolve({ data: [], error: null }) : getSupabase().from("categories").select("id, name")),
-    [external],
+    () => (blocked ? Promise.resolve({ data: [], error: null }) : getSupabase().from("categories").select("id, name")),
+    [blocked],
   );
 
   const series = useMemo(() => throughputSeries(throughput.data ?? [], today), [throughput.data, today]);
@@ -122,7 +123,7 @@ export default function IndicatorsPage() {
     [scope.data, categories.data],
   );
 
-  if (profile && external) {
+  if (profile && blocked) {
     return (
       <div className="space-y-6">
         <h1>Indicadores</h1>

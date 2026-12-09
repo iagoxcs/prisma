@@ -39,7 +39,7 @@ function discordName(identity: UserIdentity): string {
 }
 
 function Conta() {
-  const { session, profile } = useAuth();
+  const { session, profile, can } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
   const [identities, setIdentities] = useState<UserIdentity[] | null>(null);
@@ -122,7 +122,8 @@ function Conta() {
 
       <PasswordSection hasPassword={identities === null ? null : identities.some((i) => i.provider === "email")} />
 
-      {!profile.is_external && (
+      {/* O assistente pelo Discord pede assistant.use (o banco recusa o vínculo sem ela: profile_by_discord_id). */}
+      {can("assistant.use") && (
         <section className="surface-card space-y-4 p-5">
           <div className="flex items-start gap-3">
             <MessageCircle className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />

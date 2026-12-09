@@ -91,6 +91,28 @@ export const DEFAULT_ROWS: PermissionRow[] = Object.entries(DEFAULT_GRANTS).flat
   perms.map((permission) => ({ role: role as UserRole, permission, allowed: true })),
 );
 
+// Abas de Configurações, na ordem da tela, e a capacidade que abre cada uma.
+export const SETTINGS_TABS = [
+  { id: "conhecimento", label: "Conhecimento", perm: "knowledge.view" },
+  { id: "clientes", label: "Clientes", perm: "clients.view" },
+  { id: "geral", label: "Parâmetros", perm: "settings.manage" },
+  { id: "usuarios", label: "Usuários", perm: "users.manage" },
+  { id: "permissoes", label: "Perfis e permissões", perm: "permissions.manage" },
+  { id: "auditoria", label: "Auditoria", perm: "audit.view" },
+] as const satisfies readonly { id: string; label: string; perm: Permission }[];
+// Quem gere a base também a consulta pela aba, mesmo sem knowledge.view.
+export const SETTINGS_PERMS: readonly Permission[] = [...SETTINGS_TABS.map((t) => t.perm), "knowledge.manage"];
+
+type Can = (perm: Permission) => boolean;
+
+/** Poderes de gerente no projeto (espelha is_project_manager): qualquer projeto, ou o de que é o gerente. */
+export function isProjectManager(can: Can, profileId: string | undefined, managerId: string | null | undefined): boolean {
+  return can("project.manage_all") || (can("project.manage_own") && !!profileId && managerId === profileId);
+}
+
+/** Vê o portfólio inteiro (espelha is_project_member com project.view_all ou project.manage_all). */
+export const seesAllProjects = (can: Can) => can("project.view_all") || can("project.manage_all");
+
 // Sem atalho para o Administrador: vale só o que está marcado, como no banco.
 export function permissionSet(rows: PermissionRow[], role: UserRole | undefined): Set<Permission> {
   if (!role) return new Set();

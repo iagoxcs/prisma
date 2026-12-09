@@ -1,33 +1,27 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Lock, Minus } from "lucide-react";
+import { Check, Lock } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { ErrorState } from "@/components/ui/error-state";
-import { PERMISSIONS, ROLE_ORDER, type Permission, type PermissionRow } from "@/lib/permissions";
+import {
+  LOCKED_CELL,
+  PERMISSION_GROUPS,
+  PERMISSIONS,
+  ROLE_ORDER,
+  type Permission,
+  type PermissionRow,
+} from "@/lib/permissions";
 import { getSupabase } from "@/lib/supabase/client";
 import { MSG_ERROR } from "@/lib/ui";
 import { useQuery } from "@/lib/use-query";
 import { ROLE_LABEL, type UserRole } from "@/types/domain";
 
-// Transição (P47a): o banco já libera as colunas Administrador e Externo; a fatia B do P47 reescreve esta tela.
-const LOCKED_ROLES: Partial<Record<UserRole, string>> = {
-  admin: "O Administrador sempre tem todas as permissões",
-  externo: "Externos não recebem permissões internas",
-};
-
-// Regras estruturais: não configuráveis (abririam dados internos a externos ou dariam poder de administrador).
-const FIXED: { label: string; allowed: UserRole[]; note?: string }[] = [
-  { label: "Ver todos os projetos", allowed: ["admin"] },
-  { label: "Ver projetos em que participa", allowed: ["diretoria", "gestor", "consultor", "externo"], note: "Externo: só os convidados" },
-  { label: "Tudo no próprio projeto (membros, status, escopos, tarefas)", allowed: ["admin", "diretoria"], note: "Diretoria: nos projetos que gerencia" },
-  { label: "Editar as tarefas atribuídas a si", allowed: ["admin", "diretoria", "gestor", "consultor", "externo"] },
-  { label: "Comentários internos (criar e ver)", allowed: ["admin", "diretoria", "gestor", "consultor"] },
-  { label: "Configurações, usuários e auditoria", allowed: ["admin"] },
-];
-
 const key = (role: UserRole, perm: Permission) => `${role}:${perm}`;
+const isLocked = (role: UserRole, perm: Permission) => role === LOCKED_CELL.role && perm === LOCKED_CELL.permission;
 
 export function PermissionsTab() {
+  const { profile, refreshPermissions } = useAuth();
   const rows = useQuery<PermissionRow[]>(
     () => getSupabase().from("role_permissions").select("role, permission, allowed"),
     [],
@@ -41,7 +35,6 @@ export function PermissionsTab() {
 
   const stored = new Map((rows.data ?? []).map((r) => [key(r.role, r.permission), r.allowed]));
   const value = (role: UserRole, perm: Permission) => {
-    if (role === "admin") return true;
     const k = key(role, perm);
     return overrides[k] ?? stored.get(k) ?? false;
   };
@@ -66,29 +59,42 @@ export function PermissionsTab() {
     if (err || !data?.length) {
       setOverrides((o) => ({ ...o, [k]: !next }));
       setError(err?.message ?? "Não foi possível salvar a permissão.");
+      return;
     }
+    // O próprio perfil muda na hora: menu, abas e botões passam a seguir a matriz nova.
+    if (role === profile?.role) await refreshPermissions();
   }
 
   return (
-    <div className="space-y-6">
-      <section className="space-y-3">
-        <p className="text-sm text-muted-foreground">
-          Marque o que cada perfil pode fazer. As regras são aplicadas pelo banco de dados e valem para quem entrar ou recarregar a página depois da alteração. Toda mudança fica registrada na Auditoria.
-        </p>
-        {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
-        <div className="glass-coluna overflow-x-auto">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Permissões configuráveis por perfil</caption>
-            <thead>
-              <tr className="border-b text-left text-sm text-muted-foreground">
-                <th scope="col" className="min-w-56 px-4 py-3 font-medium">Capacidade</th>
-                {ROLE_ORDER.map((r) => (
-                  <th key={r} scope="col" className="px-3 py-3 text-center font-medium">{ROLE_LABEL[r]}</th>
-                ))}
+    <section className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Marque o que cada perfil pode fazer. O banco de dados aplica as regras em todo o sistema; para os outros usuários, a mudança vale ao entrar ou recarregar a página. Toda mudança fica registrada na Auditoria.
+      </p>
+      <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <Lock aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
+        Só uma marcação é fixa: {LOCKED_CELL.reason.charAt(0).toLowerCase() + LOCKED_CELL.reason.slice(1)}.
+      </p>
+      {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
+      <div className="glass-coluna overflow-x-auto">
+        <table className="w-full text-sm">
+          <caption className="sr-only">Capacidades por perfil</caption>
+          <thead>
+            <tr className="border-b text-left text-sm text-muted-foreground">
+              <th scope="col" className="min-w-64 px-4 py-3 font-medium">Capacidade</th>
+              {ROLE_ORDER.map((r) => (
+                <th key={r} scope="col" className="px-3 py-3 text-center font-medium">{ROLE_LABEL[r]}</th>
+              ))}
+            </tr>
+          </thead>
+          {PERMISSION_GROUPS.map((g) => (
+            <tbody key={g.id}>
+              <tr className="border-b bg-muted/40">
+                <th scope="colgroup" colSpan={ROLE_ORDER.length + 1} className="px-4 py-2 text-left font-semibold">
+                  {g.label}
+                  {"note" in g && <span className="ml-2 font-normal text-muted-foreground">{g.note}</span>}
+                </th>
               </tr>
-            </thead>
-            <tbody>
-              {PERMISSIONS.map((p) => (
+              {PERMISSIONS.filter((p) => p.group === g.id).map((p) => (
                 <tr key={p.key} className="border-b last:border-0">
                   <th scope="row" className="px-4 py-3 text-left font-normal">
                     {p.label}
@@ -96,18 +102,13 @@ export function PermissionsTab() {
                   </th>
                   {ROLE_ORDER.map((r) => {
                     const on = value(r, p.key);
-                    const lock = LOCKED_ROLES[r];
                     return (
                       <td key={r} className="px-3 py-3 text-center">
-                        {lock ? (
-                          <span title={lock} className="inline-flex items-center gap-1 text-muted-foreground">
-                            {on ? (
-                              <Check aria-hidden className="size-4 text-brand-mid" strokeWidth={1.75} />
-                            ) : (
-                              <Minus aria-hidden className="size-4" strokeWidth={1.75} />
-                            )}
+                        {isLocked(r, p.key) ? (
+                          <span title={LOCKED_CELL.reason} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 text-muted-foreground">
+                            <Check aria-hidden className="size-4 text-brand-mid" strokeWidth={1.75} />
                             <Lock aria-hidden className="size-3" strokeWidth={1.75} />
-                            <span className="sr-only">{on ? "Permitido" : "Não permitido"} (fixo: {lock})</span>
+                            <span className="sr-only">Permitido (fixo: {LOCKED_CELL.reason})</span>
                           </span>
                         ) : (
                           <label className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
@@ -127,48 +128,9 @@ export function PermissionsTab() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">Regras fixas</h2>
-        <p className="text-sm text-muted-foreground">
-          Definem quem enxerga o quê e protegem os dados internos. Não são editáveis pela tela.
-        </p>
-        <div className="glass-coluna overflow-x-auto">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Regras fixas por perfil</caption>
-            <thead>
-              <tr className="border-b text-left text-sm text-muted-foreground">
-                <th scope="col" className="min-w-56 px-4 py-3 font-medium">Regra</th>
-                {ROLE_ORDER.map((r) => (
-                  <th key={r} scope="col" className="px-3 py-3 text-center font-medium">{ROLE_LABEL[r]}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {FIXED.map((row) => (
-                <tr key={row.label} className="border-b last:border-0">
-                  <th scope="row" className="px-4 py-3 text-left font-normal">
-                    {row.label}
-                    {row.note && <span className="block text-[0.8125rem] text-muted-foreground">{row.note}</span>}
-                  </th>
-                  {ROLE_ORDER.map((r) => (
-                    <td key={r} className="px-3 py-3 text-center">
-                      {row.allowed.includes(r) ? (
-                        <Check aria-label="Permitido" className="mx-auto size-4 text-brand-mid" strokeWidth={1.75} />
-                      ) : (
-                        <Minus aria-label="Não permitido" className="mx-auto size-4 text-muted-foreground" strokeWidth={1.75} />
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
+          ))}
+        </table>
+      </div>
+    </section>
   );
 }
