@@ -24,7 +24,7 @@ Criar uma página inicial pública em `https://prisma.ambienteconsulta.com.br/` 
 | D4 | Redmine | Removido da lista de ferramentas. |
 | D5 | Discord | Link da ferramenta: `https://discord.com/app`. |
 | D6 | Roadmap | Não há item no `ROADMAP-MELHORIAS.md`. O item é criado nesta entrega (ver seção 10). |
-| D7 | Hospedagem dos vídeos | Arquivos comprimidos em `public/onboarding/videos/` (38 MB, 16 arquivos), servidos pela KingHost. Sem migração e sem Edge Function. |
+| D7 | Hospedagem dos vídeos | Arquivos comprimidos em `public/onboarding/videos/` (39 MB, 16 arquivos), servidos pela KingHost. Sem migração e sem Edge Function. |
 | D8 | Assistente no canal | Textos da página seguem a DP6 do roadmap (24/11/2026): o @prisma responde no canal com os mesmos dados da DM. A página recomenda a DM para dados sensíveis (regra 1 do Discord, Boas práticas e dúvida frequente, seção 8). |
 | D9 | Seções retiradas (01/12/2026) | Sem "Ferramentas e links úteis" e sem "Fluxo de trabalho". O conteúdo saiu de `lib/landing/content.ts`; as seções 7 e 8 abaixo ficam como registro da versão anterior. |
 | D10 | Identidade da página (01/12/2026) | Direção "Vidro sobre branco": campo quase branco, lâminas brancas sem blur com borda azul-névoa, seções numeradas (01 a 06), título da abertura maior no desktop. Só o topo tem blur. Sem animação ao rolar. |
@@ -79,7 +79,7 @@ O arquivo `prisma-pagina-inicial-pacote.zip` espelha a estrutura do repositório
 | `docs/specs/pagina-inicial.md` | Este documento |
 | `docs/prototipos/pagina-inicial.html` | Protótipo validado (referência visual; não é código de produção). Lê a mídia de `public/onboarding/` por caminho relativo |
 | `public/onboarding/posters/*.jpg` | 16 pôsteres, 640 px de largura |
-| `public/onboarding/videos/*.mp4` | 16 vídeos comprimidos, 38 MB no total |
+| `public/onboarding/videos/*.mp4` | 16 vídeos comprimidos, 39 MB no total |
 
 O protótipo usa PNG de logo e CSS próprio apenas por ser um arquivo isolado. Na aplicação valem os componentes e tokens existentes.
 
@@ -186,13 +186,13 @@ Título da seção: "Passo a passo em oito pílulas de cerca de um minuto".
 | Guia | `discord_video_completo` | Agente Prisma no Discord | O conteúdo das pílulas 1 a 5 em um único vídeo, para quem está chegando ao servidor. | 02:15 |
 | 0 | `discord_pilula00_conta_e_servidor` | Crie sua conta e entre no servidor | E-mail corporativo, convite e mensagens diretas. | 01:33 |
 | 1 | `discord_pilula01_primeiros_passos` | Primeiros passos no servidor | Vincule a conta e conheça os canais. | 00:47 |
-| 2 | `discord_pilula02_como_pedir` | Como pedir ao assistente | Mensagem direta, menção no canal e consultas. | 00:52 |
+| 2 | `discord_pilula02_como_pedir` | Como pedir ao assistente | Mensagem direta, canal, consultas e conversa nova. | 01:31 |
 | 3 | `discord_pilula03_previa_e_confirmacao` | Prévia e confirmação | Nada é gravado sem você. | 00:39 |
 | 4 | `discord_pilula04_arquivos_e_audio` | Arquivos e áudio | O assistente lê documentos e ouve pedidos. | 00:32 |
 | 5 | `discord_pilula05_skills` | Como usar uma skill | Na mensagem direta e nos canais. | 01:09 |
 | 6 | `discord_pilula06_o_que_chega_sozinho` | O que chega sozinho | Resumos, tarefas e avisos, sem ninguém pedir. | 01:21 |
 
-A Pílula 0 vem antes da 1 para quem ainda não tem conta no Discord; por isso os cards desta seção numeram a partir de 00. A Pílula 6 mostra as rotinas automáticas (resumo das 00:30, tarefas de rotina, movimento do projeto, alertas de prazo e a lista da sexta). As duas entraram em 09/12/2026.
+A Pílula 0 vem antes da 1 para quem ainda não tem conta no Discord; por isso os cards desta seção numeram a partir de 00. A Pílula 6 mostra as rotinas automáticas (resumo das 00:30, tarefas de rotina, movimento do projeto, alertas de prazo e a lista da sexta). As duas entraram em 09/12/2026. No mesmo dia, a Pílula 2 trocou o /reset pelo /new e ganhou a conversa que recomeça depois de 1 hora parada, a busca em conversas anteriores e a leitura do canal.
 
 Regras exibidas ao lado do guia rápido:
 
