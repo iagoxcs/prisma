@@ -1476,6 +1476,7 @@ export type Database = {
       can_create_in_project: { Args: { pid: string }; Returns: boolean }
       can_edit_task: { Args: { tid: string }; Returns: boolean }
       can_manage_knowledge: { Args: never; Returns: boolean }
+      can_moderate_task: { Args: { tid: string }; Returns: boolean }
       can_see_task: { Args: { tid: string }; Returns: boolean }
       category_palette: { Args: never; Returns: string[] }
       check_cron_secret: { Args: { secret: string }; Returns: boolean }
@@ -1513,6 +1514,13 @@ export type Database = {
         }
         Returns: undefined
       }
+      role_allows: {
+        Args: {
+          perm: string
+          r: Database["public"]["Enums"]["user_role"]
+        }
+        Returns: boolean
+      }
       role_can: { Args: { perm: string }; Returns: boolean }
       routine_checklist_ok: { Args: { v: Json }; Returns: boolean }
       routine_due: { Args: { d: string }; Returns: string }
@@ -1544,7 +1552,7 @@ export type Database = {
         | "semiannual"
         | "yearly"
       task_status: "todo" | "doing" | "done" | "cancelled"
-      user_role: "admin" | "gerente" | "lider" | "consultor" | "externo"
+      user_role: "admin" | "diretoria" | "gestor" | "consultor" | "externo"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1690,7 +1698,7 @@ export const Constants = {
         "yearly",
       ],
       task_status: ["todo", "doing", "done", "cancelled"],
-      user_role: ["admin", "gerente", "lider", "consultor", "externo"],
+      user_role: ["admin", "diretoria", "gestor", "consultor", "externo"],
     },
   },
 } as const

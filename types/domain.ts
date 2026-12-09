@@ -3,7 +3,7 @@ import type { RoutineFrequency } from "@/lib/routines";
 // Tipos de domínio escritos à mão enquanto types/database.ts (gerado) não existe.
 // Depois do `supabase link`: npm run db:types  → substitua estes pelos tipos gerados.
 
-export type UserRole = "admin" | "gerente" | "lider" | "consultor" | "externo";
+export type UserRole = "admin" | "diretoria" | "gestor" | "consultor" | "externo";
 export type ProjectStatus = "planejamento" | "em_andamento" | "pausado" | "concluido" | "cancelado";
 export type TaskStatus = "todo" | "doing" | "done" | "cancelled";
 /** Status do Quadro (colunas). Cancelada não é coluna: aparece só na Lista, pelo filtro "Canceladas". */
@@ -12,11 +12,11 @@ export type BoardStatus = (typeof BOARD_STATUSES)[number];
 /** Tarefa ainda por fazer: nem feita nem cancelada (é o que conta para atraso e prazos). */
 export const isOpenTask = (status: TaskStatus) => status !== "done" && status !== "cancelled";
 
-// A interface usa "Líderes" (não "Leaders"/"Lideres").
+// Perfis de acesso (P47, 09/12/2026): Gerente virou Diretoria e Líder virou Gestor (no plural, "Gestores").
 export const ROLE_LABEL: Record<UserRole, string> = {
   admin: "Administrador",
-  gerente: "Gerente",
-  lider: "Líder",
+  diretoria: "Diretoria",
+  gestor: "Gestor",
   consultor: "Consultor",
   externo: "Externo",
 };

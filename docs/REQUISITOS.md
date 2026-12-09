@@ -182,12 +182,14 @@ Observações:
 ## 7. Perfis e permissões
 
 > Matriz proposta, sujeita à validação da seção 12.
+>
+> **Atualização P47 (09/12/2026):** Gerente virou **Diretoria** (`diretoria`) e Líder virou **Gestor** (`gestor`). A tabela abaixo é só o padrão de fábrica: todo acesso é uma das 36 capacidades de `role_permissions`, editáveis pelo Administrador em Configurações → Perfis e permissões (detalhe em `docs/ARQUITETURA.md`, "Modelo de acesso").
 
 | Perfil | Projetos | Tarefas | Indicadores | Administração de usuários | IA |
 |---|---|---|---|---|---|
 | `admin` | Todos | Total | Portfólio completo | Sim | Sim |
-| `gerente` | Os que gerencia ou participa | Total nos seus projetos | Seus projetos | Não | Sim |
-| `lider` | Os que participa | Criar e editar nos seus projetos | Seus projetos | Não | Sim |
+| `diretoria` | Os que gerencia ou participa | Total nos seus projetos | Seus projetos | Não | Sim |
+| `gestor` | Os que participa | Criar e editar nos seus projetos | Seus projetos | Não | Sim |
 | `consultor` | Os que participa | Editar as atribuídas a si; criar | Seus projetos | Não | Sim |
 | `externo` | Apenas os convidados | Atribuídas: altera status e marca checklist; compartilhadas: só leitura; sem criar nem excluir | Não | Não | A validar |
 

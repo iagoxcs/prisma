@@ -12,7 +12,7 @@ begin;
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-0000000000a2', 'gerente@teste.local', '{"name":"Gerente"}');
 
-update public.profiles set active = true, role = 'gerente'::public.user_role
+update public.profiles set active = true, role = 'diretoria'::public.user_role
 where id = '00000000-0000-0000-0000-0000000000a2';
 
 insert into public.projects (id, name, manager_id, status) values

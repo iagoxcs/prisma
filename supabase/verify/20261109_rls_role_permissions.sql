@@ -1,9 +1,9 @@
--- Verificação de role_permissions / role_can (20261109120000_role_permissions.sql).
+-- Verificação de role_permissions / role_can (20261109120000_role_permissions.sql; regras de 20261209120000_perfis_capacidades.sql).
 -- SÓ NA STACK LOCAL. Rode depois de `supabase db reset`:
 --   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/verify/20261109_rls_role_permissions.sql
 -- Tudo roda numa transação com ROLLBACK no fim: nada fica gravado. Qualquer falha aborta com a mensagem do caso.
 --
--- Perfis: a1 admin · a2 gerente (gestor de b1) · a3 consultor membro de b1 · a5 externo membro de b1.
+-- Perfis: a1 admin · a2 diretoria (gerente de b1) · a3 consultor membro de b1 · a5 externo membro de b1.
 
 begin;
 
@@ -15,7 +15,7 @@ insert into auth.users (id, email, raw_user_meta_data) values
 
 update public.profiles set active = true, role = case id
   when '00000000-0000-0000-0000-0000000000a1' then 'admin'
-  when '00000000-0000-0000-0000-0000000000a2' then 'gerente'
+  when '00000000-0000-0000-0000-0000000000a2' then 'diretoria'
   when '00000000-0000-0000-0000-0000000000a3' then 'consultor'
   else 'externo' end::public.user_role
 where id::text like '00000000-0000-0000-0000-0000000000a%';
@@ -29,11 +29,13 @@ insert into public.tasks (id, project_id, title, created_by) values
   ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000b1', 'Tarefa D1', '00000000-0000-0000-0000-0000000000a2');
 
 -- ---------------------------------------------------------------------------
--- seed: 40 linhas (5 perfis × 8 capacidades), igual ao comportamento anterior
+-- seed: 180 linhas (5 perfis × 36 capacidades), igual ao comportamento anterior
 -- ---------------------------------------------------------------------------
 do $$ begin
-  if (select count(*) from public.role_permissions) <> 40 then raise exception 'SEED: esperava 40 linhas'; end if;
-  if exists (select 1 from public.role_permissions where role = 'externo' and allowed) then raise exception 'SEED: externo com permissão'; end if;
+  if (select count(*) from public.role_permissions) <> 180 then raise exception 'SEED: esperava 180 linhas'; end if;
+  if exists (select 1 from public.role_permissions where role = 'externo' and allowed and permission <> 'task.edit_assigned') then
+    raise exception 'SEED: externo com permissão além de editar as tarefas atribuídas';
+  end if;
   if exists (select 1 from public.role_permissions where role = 'admin' and not allowed) then raise exception 'SEED: admin sem permissão'; end if;
   if not (select allowed from public.role_permissions where role = 'consultor' and permission = 'task.create') then
     raise exception 'SEED: consultor deveria criar tarefas';
@@ -62,21 +64,26 @@ end $$;
 reset role;
 
 -- ---------------------------------------------------------------------------
--- admin: não altera linhas fixas (admin/externo); desliga task.create do consultor
+-- admin: edita as colunas Administrador e Externo, menos permissions.manage do Administrador;
+-- desliga task.create do consultor
 -- ---------------------------------------------------------------------------
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
 set local role authenticated;
-do $$ begin
+do $$
+declare n int;
+begin
   begin
-    update public.role_permissions set allowed = false where role = 'admin' and permission = 'task.delete';
-    raise exception 'ADMIN: alterou a linha fixa do admin';
+    update public.role_permissions set allowed = false where role = 'admin' and permission = 'permissions.manage';
+    raise exception 'ADMIN: tirou do Administrador a edição de permissões';
   exception when insufficient_privilege then null;
   end;
-  begin
-    update public.role_permissions set allowed = true where role = 'externo' and permission = 'clients.view';
-    raise exception 'ADMIN: deu permissão a externo';
-  exception when insufficient_privilege then null;
-  end;
+  update public.role_permissions set allowed = false where role = 'admin' and permission = 'task.delete';
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'ADMIN: não editou a coluna Administrador'; end if;
+  update public.role_permissions set allowed = true where role = 'admin' and permission = 'task.delete';
+  update public.role_permissions set allowed = true where role = 'externo' and permission = 'clients.view';
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'ADMIN: não editou a coluna Externo'; end if;
   update public.role_permissions set allowed = false where role = 'consultor' and permission = 'task.create';
   update public.role_permissions set allowed = true where role = 'consultor' and permission = 'task.delete';
 end $$;
@@ -110,13 +117,20 @@ end $$;
 reset role;
 
 -- ---------------------------------------------------------------------------
--- externo: nunca vê clientes
+-- externo: vê clientes só porque o admin marcou clients.view acima; sem ela, não vê
 -- ---------------------------------------------------------------------------
 insert into public.clients (id, name) values ('00000000-0000-0000-0000-0000000000c1', 'Cliente C1');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a5","role":"authenticated"}', true);
 set local role authenticated;
 do $$ begin
-  if exists (select 1 from public.clients) then raise exception 'EXTERNO: viu clientes'; end if;
+  if not exists (select 1 from public.clients) then raise exception 'EXTERNO: não viu clientes com clients.view'; end if;
+end $$;
+reset role;
+update public.role_permissions set allowed = false where role = 'externo' and permission = 'clients.view';
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a5","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  if exists (select 1 from public.clients) then raise exception 'EXTERNO: viu clientes sem clients.view'; end if;
 end $$;
 reset role;
 
