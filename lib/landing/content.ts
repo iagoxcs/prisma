@@ -244,8 +244,8 @@ export const discordVideos: readonly LandingVideo[] = [
     id: "v-discord-2",
     file: "discord_pilula02_como_pedir",
     title: "Como pedir ao assistente",
-    description: "Mensagem direta, menção no canal e consultas.",
-    duration: "00:52",
+    description: "Mensagem direta, canal, consultas e conversa nova.",
+    duration: "01:31",
   },
   {
     id: "v-discord-3",
