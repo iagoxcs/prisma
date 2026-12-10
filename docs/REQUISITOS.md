@@ -183,7 +183,7 @@ Observações:
 
 > Matriz proposta, sujeita à validação da seção 12.
 >
-> **Atualização P47 (09/12/2026):** Gerente virou **Diretoria** (`diretoria`) e Líder virou **Gestor** (`gestor`). A tabela abaixo é só o padrão de fábrica: todo acesso é uma das 36 capacidades de `role_permissions`, editáveis pelo Administrador em Configurações → Perfis e permissões (detalhe em `docs/ARQUITETURA.md`, "Modelo de acesso").
+> **Atualização P47 (09/12/2026):** Gerente virou **Diretoria** (`diretoria`) e Líder virou **Gestor** (`gestor`). A tabela abaixo é só o padrão de fábrica: todo acesso é uma das 37 capacidades de `role_permissions` (a 37ª, de 10/12/2026, é receber os alertas de vencimento de contrato, P51), editáveis pelo Administrador em Configurações → Perfis e permissões (detalhe em `docs/ARQUITETURA.md`, "Modelo de acesso").
 
 | Perfil | Projetos | Tarefas | Indicadores | Administração de usuários | IA |
 |---|---|---|---|---|---|

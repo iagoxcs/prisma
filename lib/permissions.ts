@@ -22,6 +22,8 @@ export const PERMISSIONS = [
   { key: "project.manage_own", group: "projetos", label: "Gerir os projetos de que é gerente", note: "Dados, status, arquivamento, membros, escopos, tarefas, rotinas e contexto" },
   { key: "project.manage_all", group: "projetos", label: "Gerir qualquer projeto", note: "Os poderes de gerente em todos os projetos; também move tarefas entre projetos" },
   { key: "project.delete", group: "projetos", label: "Excluir projetos", note: "Nos projetos que acessa" },
+  // P51: todos os projetos (não só os de que é membro), por isso fica em Projetos e não em Acompanhamento.
+  { key: "alerts.contract_expiry", group: "projetos", label: "Receber alertas de vencimento de contrato", note: "De todos os projetos, pelo prazo final: aos 90, 60, 45 e 30 dias, no sino e por e-mail" },
   { key: "members.manage", group: "projetos", label: "Adicionar e remover membros", note: "Nos projetos de que é membro" },
   // Tarefas
   { key: "task.view_all", group: "tarefas", label: "Ver todas as tarefas do projeto", note: "Sem esta, vê só as atribuídas ou compartilhadas com a pessoa" },
@@ -81,8 +83,9 @@ const INTERNAL: Permission[] = [
   "assistant.use", "clients.view",
 ];
 const DEFAULT_GRANTS: Record<UserRole, Permission[]> = {
-  admin: PERMISSIONS.map((p) => p.key),
-  diretoria: [...INTERNAL, "project.create", "clients.manage", "knowledge.manage"],
+  // P51: os alertas de vencimento de contrato nascem só para a Diretoria (o Administrador pode se incluir).
+  admin: PERMISSIONS.map((p) => p.key).filter((k) => k !== "alerts.contract_expiry"),
+  diretoria: [...INTERNAL, "project.create", "clients.manage", "knowledge.manage", "alerts.contract_expiry"],
   gestor: [...INTERNAL, "scope.manage", "task.edit_any"],
   consultor: INTERNAL,
   externo: ["task.edit_assigned"],
