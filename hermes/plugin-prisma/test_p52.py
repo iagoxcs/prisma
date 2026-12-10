@@ -1,7 +1,7 @@
-"""Testes offline da P52 (plugin 0.27.0 e 0.27.1): Haiku no operacional.
+"""Testes offline da P52 (plugin 0.27.0 e 0.29.0): Haiku no operacional.
 
 Leitura com foco (reader.py e prisma_ler_arquivo / prisma_ler_anexo_canal com 'pergunta') e nível do trabalho com
-arquivo (prisma_trabalhar_arquivo com 'nivel'); desde a 0.27.1, as mensagens antigas (prisma_ler_canal e
+arquivo (prisma_trabalhar_arquivo com 'nivel'); desde a 0.29.0, as mensagens antigas (prisma_ler_canal e
 prisma_buscar_conversas com 'pergunta'). Sem rede: a API do Claude, o gateway, o Discord e o contexto de sessão
 do Hermes são simulados; o livro de uso é gravado numa pasta temporária no lugar de $HERMES_HOME.
 Rodar a partir da raiz do repositório:
@@ -265,7 +265,7 @@ class OfficeLevelTests(P52Case):
         self.assertNotIn("instrucao_nivel", res)
 
 
-# --- Mensagens antigas com pergunta (0.27.1) ---------------------------------------------------------------------
+# --- Mensagens antigas com pergunta (0.29.0) ---------------------------------------------------------------------
 
 CHANNEL = "1200000000000000001"
 

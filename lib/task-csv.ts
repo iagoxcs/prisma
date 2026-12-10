@@ -32,7 +32,7 @@ const ALIASES: Record<TaskField, string[]> = {
 };
 
 // Colunas que só a exportação gera (calculadas pelo banco): ignoradas sem aviso ao reimportar.
-const EXPORT_ONLY = ["conclusao", "data de conclusao", "concluida em", "concluido em"];
+const EXPORT_ONLY = ["codigo", "codigo da tarefa", "conclusao", "data de conclusao", "concluida em", "concluido em"];
 
 const STATUS_ALIASES: Record<string, TaskStatus> = {
   "a fazer": "todo",

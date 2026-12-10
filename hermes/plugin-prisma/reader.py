@@ -1,4 +1,4 @@
-"""Leitura com foco pelo Haiku (P52, plugin 0.27.0; conversas anteriores e canal desde a 0.27.1).
+"""Leitura com foco pelo Haiku (P52, plugin 0.27.0; conversas anteriores e canal desde a 0.29.0).
 
 O bot conversa no Sonnet. Antes, todo documento lido ia inteiro para a conversa (até 30 mil caracteres por
 chamada), era gravado no cache a 2× e regravado a cada pausa de mais de 1 hora e a cada compressão. Numa DM de

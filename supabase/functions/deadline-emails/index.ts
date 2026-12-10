@@ -1,6 +1,7 @@
 // Alertas de prazo por e-mail (Resend). Chamada só pelo pg_cron (job prisma-deadline-emails),
 // autenticada pelo cabeçalho x-cron-secret (verify_jwt = false em config.toml).
-// Um resumo por pessoa com as notificações due_soon/overdue/missing_due_date ainda não enviadas.
+// Um resumo por pessoa com as notificações due_soon/overdue/missing_due_date/contract_expiry ainda não enviadas.
+// P51b: contract_expiry (aviso de 90, 60, 45 e 30 dias do prazo final do projeto) sai num bloco próprio.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // Chaves de API (migração, passo 3): só a chave nova "default", sem retorno à legada.
@@ -57,7 +58,7 @@ Deno.serve(async (req) => {
   const { data: pending, error } = await admin
     .from("notifications")
     .select("id, user_id, type, entity_id, project_id, message, profiles!inner(active)")
-    .in("type", ["due_soon", "overdue", "missing_due_date"])
+    .in("type", ["due_soon", "overdue", "missing_due_date", "contract_expiry"])
     .is("emailed_at", null)
     .gte("created_at", since)
     .eq("profiles.active", true)
@@ -107,8 +108,10 @@ Deno.serve(async (req) => {
 });
 
 function buildEmail(items: Pending[], projectName: Map<string, string>) {
-  // Prazo (due_soon/overdue) e higiene do projeto (missing_due_date) saem em blocos separados.
-  const deadline = items.filter((n) => n.type !== "missing_due_date");
+  // Prazo (due_soon/overdue), vencimento de contrato (contract_expiry) e higiene do projeto (missing_due_date)
+  // saem em blocos separados.
+  const deadline = items.filter((n) => n.type === "due_soon" || n.type === "overdue");
+  const contract = items.filter((n) => n.type === "contract_expiry");
   const missing = items.filter((n) => n.type === "missing_due_date");
 
   const overdue = deadline.filter((n) => n.type === "overdue").length;
@@ -117,17 +120,21 @@ function buildEmail(items: Pending[], projectName: Map<string, string>) {
       ? `Prisma: ${overdue === 1 ? "1 tarefa com prazo vencido" : `${overdue} tarefas com prazo vencido`}`
       : deadline.length > 0
         ? `Prisma: ${deadline.length === 1 ? "1 tarefa com prazo próximo" : `${deadline.length} tarefas com prazo próximo`}`
-        : "Prisma: tarefas sem prazo nos seus projetos";
+        : contract.length > 0
+          ? `Prisma: ${contract.length === 1 ? "1 contrato perto do vencimento" : `${contract.length} contratos perto do vencimento`}`
+          : "Prisma: tarefas sem prazo nos seus projetos";
 
   const link = (n: Pending) =>
     !n.project_id
       ? `${SITE_URL}/notificacoes/`
       : n.type === "missing_due_date"
         ? `${SITE_URL}/projeto/?id=${n.project_id}&tab=lista`
-        : `${SITE_URL}/projeto/?id=${n.project_id}&task=${n.entity_id}`;
-  // A mensagem de missing_due_date já traz o nome do projeto.
+        : n.type === "contract_expiry"
+          ? `${SITE_URL}/projeto/?id=${n.project_id}`
+          : `${SITE_URL}/projeto/?id=${n.project_id}&task=${n.entity_id}`;
+  // As mensagens de missing_due_date e contract_expiry já trazem o nome do projeto.
   const project = (n: Pending) =>
-    n.project_id && n.type !== "missing_due_date" ? projectName.get(n.project_id) ?? "" : "";
+    n.project_id && (n.type === "due_soon" || n.type === "overdue") ? projectName.get(n.project_id) ?? "" : "";
 
   // E-mail não lê os tokens de app/globals.css: cores inline, neutras (atraso em âmbar + texto).
   const row = (n: Pending) => `<tr><td style="padding:10px 0;border-bottom:1px solid #e4e4e7">
@@ -142,8 +149,12 @@ function buildEmail(items: Pending[], projectName: Map<string, string>) {
     deadline.length
       ? `<tr><td style="font-size:15px;color:#3f3f46;padding-bottom:12px">Estas tarefas sob sua responsabilidade pedem atenção:</td></tr>${table(deadline)}`
       : "",
+    contract.length
+      ? `<tr><td style="font-size:16px;font-weight:600;color:#18181b;padding:${deadline.length ? "20px" : "0"} 0 4px">Vencimento de contrato</td></tr>
+<tr><td style="font-size:15px;color:#3f3f46;padding-bottom:12px">Contratos que vencem em breve, pelo prazo final do projeto:</td></tr>${table(contract)}`
+      : "",
     missing.length
-      ? `<tr><td style="font-size:16px;font-weight:600;color:#18181b;padding:${deadline.length ? "20px" : "0"} 0 4px">Tarefas sem prazo</td></tr>
+      ? `<tr><td style="font-size:16px;font-weight:600;color:#18181b;padding:${deadline.length || contract.length ? "20px" : "0"} 0 4px">Tarefas sem prazo</td></tr>
 <tr><td style="font-size:15px;color:#3f3f46;padding-bottom:12px">Projetos que você gerencia têm tarefas abertas sem prazo definido:</td></tr>${table(missing)}`
       : "",
   ].join("");
@@ -161,6 +172,9 @@ ${blocks}
     `- ${n.message}${project(n) ? ` (${project(n)})` : ""}${n.type === "overdue" ? " [vencida]" : ""}\n  ${link(n)}`;
   const text = [
     ...(deadline.length ? ["Prisma: tarefas sob sua responsabilidade que pedem atenção", "", ...deadline.map(line), ""] : []),
+    ...(contract.length
+      ? ["Vencimento de contrato", "Contratos que vencem em breve, pelo prazo final do projeto:", "", ...contract.map(line), ""]
+      : []),
     ...(missing.length
       ? ["Tarefas sem prazo", "Projetos que você gerencia têm tarefas abertas sem prazo definido:", "", ...missing.map(line), ""]
       : []),

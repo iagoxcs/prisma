@@ -49,8 +49,9 @@ do $$ begin
   if enum_range(null::public.user_role)::text <> '{admin,diretoria,gestor,consultor,externo}' then
     raise exception 'ENUM: esperava admin, diretoria, gestor, consultor, externo; veio %', enum_range(null::public.user_role);
   end if;
-  if (select count(*) from public.role_permissions) <> 180 then raise exception 'SEED: esperava 180 linhas'; end if;
-  if exists (select 1 from public.role_permissions where role = 'admin' and not allowed) then
+  -- 185 = 5 perfis × 37 capacidades (P51: alerts.contract_expiry, que de fábrica o admin não recebe).
+  if (select count(*) from public.role_permissions) <> 185 then raise exception 'SEED: esperava 185 linhas'; end if;
+  if exists (select 1 from public.role_permissions where role = 'admin' and not allowed and permission <> 'alerts.contract_expiry') then
     raise exception 'SEED: admin sem alguma capacidade';
   end if;
   if (select count(*) from public.role_permissions where role = 'externo' and allowed) <> 1
