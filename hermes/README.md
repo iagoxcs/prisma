@@ -78,6 +78,8 @@ Plugin nativo com as ferramentas do Prisma. Cada uma chama o `ai-gateway` (Supab
 
   O SOUL.md orienta a ler com pergunta para consultar, resumir e extrair, inclusive como base de ata e relatório, e a usar o texto integral só para revisar o documento em si. No relatório das 07:30, a leitura aparece separada ("leitura"). A rotina precisa ser reinstalada para isso: sem ela, a leitura cai em "auxiliares".
 
+- **Código da tarefa (P50, plugin 0.28.0, 10/12/2026):** pedido de Iago. Toda tarefa de projeto tem um código único em todo o Prisma, exibido como #252 (`tasks.code`, gerado pelo banco). `prisma_listar_tarefas` e `prisma_ver_tarefa` trazem o código (`code`), e o bot o cita antes do título. `prisma_ver_tarefa` acha a tarefa pelo `codigo` ("#252", "252" ou 252), sem precisar do projeto; o código posto em `task_id` também vale nela. As ferramentas que alteram, comentam ou anexam continuam pelo id: com um código no `task_id`, respondem `invalid_args` mandando chamar `prisma_ver_tarefa` com o código. As prévias de alterar, comentar e anexar citam `#252 “Título”` (ai-gateway), e a nota da prévia confirmada diz o código da tarefa criada ou alterada ("Tarefa #252."; no lote, "Tarefas #252 a #261."). Linha nova no `SOUL.md`.
+
 - O autor vem do contexto da sessão do Hermes (`HERMES_SESSION_USER_ID`), nunca de argumento do LLM (spike S1).
 - Fora do Discord, a ferramenta recusa sem chamar o gateway. Até a 0.9.0 as ferramentas recusavam também fora da DM ("dados de projeto só por DM", 11/11/2026); a DP6 (24/11/2026) liberou os canais.
 - O segredo `HERMES_GATEWAY_SECRET` fica no `.env` do Hermes na VPS e nos Secrets das Edge Functions; nunca no repositório.

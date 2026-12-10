@@ -1179,7 +1179,7 @@ def _settle(pending_id: str, entry: dict, decision: str) -> dict:
                 return result
         res = _request("commit", commit_args, as_user=user)
         if res.get("ok"):
-            _finish(pending_id, entry, f"{YES} Confirmado e gravado no Prisma.", res)
+            _finish(pending_id, entry, f"{YES} Confirmado e gravado no Prisma.{_codes_note(res.get('data'))}", res)
         elif res.get("code") in {"expired", "not_pending", "cancelled", "not_found", "file_changed", "forbidden", "invalid_data"}:
             _finish(pending_id, entry, f"{NO} Não gravado: {res.get('error', 'a prévia não vale mais')}", res)
         return res
@@ -1200,6 +1200,22 @@ def _pending_for_session(pending_id: str | None) -> tuple[dict | None, str | Non
         res["observacao"] = "A decisão já tinha sido tomada pelo usuário na própria prévia; não repita a ação."
         return None, json.dumps(res, ensure_ascii=False)
     return entry, None
+
+
+def _codes_note(data) -> str:
+    """P50: código das tarefas gravadas, para a nota da prévia (" Tarefa #252.", " Tarefas #252 a #261.")."""
+    if not isinstance(data, dict):
+        return ""
+    raw = data.get("codes") if isinstance(data.get("codes"), list) else [data.get("code")]
+    codes = [c for c in raw if isinstance(c, int) and not isinstance(c, bool) and c > 0]
+    if not codes:
+        return ""
+    if len(codes) == 1:
+        return f" Tarefa #{codes[0]}."
+    ordered = sorted(codes)
+    if ordered == list(range(ordered[0], ordered[0] + len(ordered))):
+        return f" Tarefas #{ordered[0]} a #{ordered[-1]}."
+    return " Tarefas " + ", ".join(f"#{c}" for c in codes) + "."
 
 
 def _finish(pending_id: str, entry: dict, note: str, result: dict) -> None:
@@ -1289,7 +1305,32 @@ def listar_tarefas(args: dict, **_kw) -> str:
     return _call("list_tasks", {"project_id": _str(args, "project_id")})
 
 
+# P50: código da tarefa, único em todo o Prisma (exibido como #252). 252, "252", "#252" ou "# 252" → 252.
+_TASK_CODE_RE = re.compile(r"^#?\s*(\d{1,12})$")
+
+
+def _task_code(v) -> int | None:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v if v > 0 else None
+    if isinstance(v, str):
+        m = _TASK_CODE_RE.match(v.strip())
+        if m and int(m.group(1)) > 0:
+            return int(m.group(1))
+    return None
+
+
 def ver_tarefa(args: dict, **_kw) -> str:
+    # Pelo código (codigo, ou o código posto em task_id) ou pelo id. O gateway procura com a sessão do usuário.
+    code = _task_code(args.get("codigo"))
+    if code is None and _present(args.get("codigo")):
+        return _out({"ok": False, "code": "invalid_args", "faltando": "codigo",
+                     "error": "codigo é o número da tarefa (ex.: #252 ou 252). " + HINT_TASK})
+    if code is None:
+        code = _task_code(args.get("task_id"))
+    if code is not None:
+        return _call("get_task", {"code": code})
     return _call("get_task", {"task_id": _str(args, "task_id")})
 
 
@@ -2167,8 +2208,9 @@ HINT_PROJECT = ("Chame prisma_listar_projetos e use o id do projeto que o usuár
                 "nenhum, pergunte ao usuário qual é. Nunca chame sem project_id.")
 HINT_PERSONAL = (" Se o pedido é de tarefa pessoal, sem projeto ou para 'Minhas Tarefas', use "
                  "prisma_criar_tarefa_pessoal, que não pede projeto.")
-HINT_TASK = ("Chame prisma_listar_tarefas com o project_id (de prisma_listar_projetos) e use o id da tarefa citada; com "
-             "mais de uma parecida ou nenhuma, pergunte ao usuário qual é. Nunca chame sem task_id.")
+HINT_TASK = ("Se o usuário citou a tarefa pelo código (ex.: #252), chame prisma_ver_tarefa com codigo e use o id "
+             "devolvido. Senão, chame prisma_listar_tarefas com o project_id (de prisma_listar_projetos) e use o id da "
+             "tarefa citada; com mais de uma parecida ou nenhuma, pergunte ao usuário qual é. Nunca chame sem task_id.")
 _HINTS: dict[str, str] = {
     "project_id": HINT_PROJECT,
     "task_id": HINT_TASK,
@@ -2189,6 +2231,7 @@ _TOOL_HINTS: dict[tuple[str, str], str] = {
     ("prisma_registrar_transcricao", "title"): "Use o título do registro (ex.: 'Áudio de DD/MM'); se não houver, pergunte.",
     ("prisma_registrar_arquivo", "title"): "Use o título do registro (ex.: o nome do arquivo); se não houver, pergunte.",
     ("prisma_gerar_arquivo", "nome"): "Informe o nome do arquivo, sem extensão.",
+    ("prisma_ver_tarefa", "task_id"): "Se o usuário citou o código da tarefa (ex.: #252), passe codigo. " + HINT_TASK,
     ("prisma_ver_contexto", "id"): ("Chame prisma_listar_contexto (com o project_id de prisma_listar_projetos) ou "
                                     "prisma_buscar_contexto e use o id do registro; com mais de um candidato, "
                                     "pergunte ao usuário qual é."),
@@ -2197,6 +2240,7 @@ _TOOL_HINTS: dict[tuple[str, str], str] = {
 _ALIASES: dict[tuple[str, str], tuple[str, ...]] = {
     ("prisma_buscar_pessoa", "nome"): ("nome", "query"),
     ("prisma_gerar_arquivo", "nome"): ("nome", "titulo"),
+    ("prisma_ver_tarefa", "task_id"): ("task_id", "codigo"),
 }
 _ID_SOURCE = {"project_id": "prisma_listar_projetos", "task_id": "prisma_listar_tarefas",
               "id": "prisma_listar_contexto ou prisma_buscar_contexto"}
@@ -2229,6 +2273,13 @@ def _missing_args(tool: str, args: dict) -> str | None:
                          "error": f"Falta {arg}. {_hint(tool, arg)}"})
         value = args.get(arg)
         if arg in _ID_SOURCE and isinstance(value, str) and not _UUID_RE.match(value.strip()):
+            code = _task_code(value) if arg == "task_id" else None
+            if code is not None and tool == "prisma_ver_tarefa":
+                continue  # P50: o código também acha a tarefa
+            if code is not None:
+                return _out({"ok": False, "code": "invalid_args", "faltando": arg,
+                             "error": f"task_id é o id (UUID), não o código #{code}. Chame prisma_ver_tarefa com "
+                                      f"codigo={code} e use o id devolvido."})
             return _out({"ok": False, "code": "invalid_args", "faltando": arg,
                          "error": f"{arg} é o id (UUID) devolvido por {_ID_SOURCE[arg]}, não o nome. {_hint(tool, arg)}"})
     return None
@@ -2426,6 +2477,8 @@ def _schema(name: str, description: str, properties: dict, required: list[str] |
 _UUID = {"type": "string", "description": "UUID retornado por outra ferramenta do Prisma."}
 _NOTE = (" Funciona na DM e nos canais em que o bot é chamado; o Prisma devolve apenas o que o próprio usuário pode ver."
          " Chame-a por tool_call; tool_search e tool_describe nunca vão dentro de tool_call.")
+_TASK_CODE_NOTE = (" Toda tarefa de projeto tem um código único em todo o Prisma (#252); para alterar, comentar ou anexar"
+                   " numa tarefa citada pelo código, obtenha o id com prisma_ver_tarefa(codigo).")
 _PROJECT_NOTE = (" Ao citar um projeto para o usuário, use sempre o rótulo 'Projeto - Cliente' (campo label ou project),"
                  " nunca só o nome.")
 
@@ -2436,16 +2489,20 @@ TOOLS = [
         "datas." + _PROJECT_NOTE + _NOTE, {})),
     ("prisma_listar_tarefas", listar_tarefas, "🗂️", _schema(
         "prisma_listar_tarefas",
-        "Lista as tarefas de um projeto do Prisma: id, título, status, responsável (assignee_name = nome, "
-        "assignee_id = id), responsável no cliente (client_owner) e prazo. Ao mostrar tarefas, diga o responsável "
-        "pelo nome (assignee_name), nunca pelo id; sem responsável, diga 'sem responsável'." + _PROJECT_NOTE + _NOTE,
+        "Lista as tarefas de um projeto do Prisma: id, código (code, exibido como #252), título, status, responsável "
+        "(assignee_name = nome, assignee_id = id), responsável no cliente (client_owner) e prazo. Ao mostrar tarefas, "
+        "cite o código antes do título (#252 Título) e diga o responsável pelo nome (assignee_name), nunca pelo id; "
+        "sem responsável, diga 'sem responsável'." + _TASK_CODE_NOTE + _PROJECT_NOTE + _NOTE,
         {"project_id": {**_UUID, "description": "id do projeto (de prisma_listar_projetos)."}},
         ["project_id"])),
     ("prisma_ver_tarefa", ver_tarefa, "📝", _schema(
         "prisma_ver_tarefa",
-        "Mostra os detalhes de uma tarefa do Prisma, com o nome do responsável (assignee_name), o responsável no "
-        "cliente (client_owner) e o projeto no formato 'Projeto - Cliente' (project)." + _NOTE,
-        {"task_id": {**_UUID, "description": "id da tarefa (de prisma_listar_tarefas)."}},
+        "Mostra os detalhes de uma tarefa do Prisma, com o código (code, exibido como #252), o nome do responsável "
+        "(assignee_name), o responsável no cliente (client_owner) e o projeto no formato 'Projeto - Cliente' "
+        "(project). Busque pelo id (task_id) ou, quando o usuário citar o código da tarefa (#252), por codigo, que "
+        "vale no lugar do task_id e não precisa do projeto." + _TASK_CODE_NOTE + _NOTE,
+        {"task_id": {**_UUID, "description": "id da tarefa (de prisma_listar_tarefas)."},
+         "codigo": {"type": "string", "description": "Código da tarefa citado pelo usuário, como #252 ou 252."}},
         ["task_id"])),
     ("prisma_listar_membros", listar_membros, "📇", _schema(
         "prisma_listar_membros",
