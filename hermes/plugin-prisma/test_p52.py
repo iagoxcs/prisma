@@ -1,7 +1,8 @@
-"""Testes offline da P52 (plugin 0.27.0): Haiku no operacional.
+"""Testes offline da P52 (plugin 0.27.0 e 0.29.0): Haiku no operacional.
 
 Leitura com foco (reader.py e prisma_ler_arquivo / prisma_ler_anexo_canal com 'pergunta') e nível do trabalho com
-arquivo (prisma_trabalhar_arquivo com 'nivel'). Sem rede: a API do Claude, o gateway, o Discord e o contexto de sessão
+arquivo (prisma_trabalhar_arquivo com 'nivel'); desde a 0.29.0, as mensagens antigas (prisma_ler_canal e
+prisma_buscar_conversas com 'pergunta'). Sem rede: a API do Claude, o gateway, o Discord e o contexto de sessão
 do Hermes são simulados; o livro de uso é gravado numa pasta temporária no lugar de $HERMES_HOME.
 Rodar a partir da raiz do repositório:
     python -m unittest discover -s hermes/plugin-prisma -p "test_*.py" -v
@@ -11,10 +12,12 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import sqlite3
 import sys
 import tempfile
+import time
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
@@ -262,6 +265,145 @@ class OfficeLevelTests(P52Case):
         self.assertNotIn("instrucao_nivel", res)
 
 
+# --- Mensagens antigas com pergunta (0.29.0) ---------------------------------------------------------------------
+
+CHANNEL = "1200000000000000001"
+
+
+def _channel_msgs(n: int, size: int) -> list[dict]:
+    base = datetime(2026, 12, 9, 13, 0, tzinfo=timezone.utc)
+    out = []
+    for i in range(n):
+        when = base + timedelta(minutes=i)
+        text = f"Mensagem {i}: " + "decidimos revisar o POP de compras " * (size // 35)
+        out.append({"id": str(p._snowflake_for(when) + i), "timestamp": when.isoformat(), "content": text,
+                    "author": {"username": "rubia", "global_name": "Rúbia", "bot": False}})
+    return out
+
+
+class ChannelHistoryFocusTests(P52Case):
+    def _run(self, client, msgs, **args) -> dict:
+        pages = [msgs]
+        with mock.patch.object(p, "_in_dm", return_value=False), \
+             mock.patch.object(p, "_channel_to_read", return_value=(CHANNEL, "canal")), \
+             mock.patch.object(p, "_brt_today", return_value=date(2026, 12, 10)), \
+             mock.patch.object(p, "_discord", side_effect=lambda *a, **k: pages.pop(0) if pages else []), \
+             mock.patch.object(p, "_reader_client", return_value=client):
+            return json.loads(p.ler_canal({"desde": "2026-12-09", **args}))
+
+    def test_question_reads_the_whole_period_on_haiku(self):
+        client = FakeReaderClient()
+        res = self._run(client, _channel_msgs(60, 600), pergunta="Quais decisões aparecem?")
+        self.assertEqual(res["modo"], "foco")
+        self.assertNotIn("conteudo", res)
+        self.assertNotIn("cortado", res)
+        self.assertGreater(res["caracteres"], p.READ_MAX_CHARS)  # sem pergunta, viria cortado
+        doc = client.calls[0]["messages"][0]["content"][0]["text"]
+        self.assertIn("Mensagem 59", doc)
+        self.assertIn("mensagens do canal", doc)
+        self.assertIn("mesmo período", res["instrucao"])
+        [row] = self.rows()
+        self.assertEqual((row["kind"], row["fonte"], row["resultado"]), ("leitura", "canal", "ok"))
+
+    def test_short_period_comes_in_full_without_the_reader(self):
+        client = FakeReaderClient()
+        res = self._run(client, _channel_msgs(2, 100), pergunta="Quais decisões aparecem?")
+        self.assertIn("Mensagem 1", res["conteudo"])
+        self.assertIn("Histórico curto", res["nota_pergunta"])
+        self.assertEqual(client.calls, [])
+
+    def test_reader_failure_returns_the_messages_with_a_warning(self):
+        res = self._run(FakeReaderClient(error=TimeoutError("lento")), _channel_msgs(60, 600), pergunta="Resumo")
+        self.assertEqual(len(res["conteudo"]), p.READ_MAX_CHARS)
+        self.assertIn("segue o texto integral", res["aviso_leitor"])
+        self.assertIn("pergunta", res["cortado"])
+        self.assertEqual(self.rows()[0]["resultado"], "reader_error")
+
+
+HISTORY_SCHEMA = """
+create table sessions (id text primary key, source text, user_id text, chat_id text, chat_type text,
+                       display_name text, started_at real);
+create table messages (id integer primary key, session_id text, role text, content text, timestamp real);
+"""
+DM_LARISSA = "700000000000000001"
+OTHER = "423456789012345678"
+
+
+class ConversationHistoryFocusTests(P52Case):
+    def setUp(self):
+        super().setUp()
+        self.scope = {"platform": "discord", "user_id": LARISSA, "chat_id": DM_LARISSA, "session_id": "s_atual"}
+        mock.patch.object(p, "_history_scope", side_effect=lambda: dict(self.scope)).start()
+        now = time.time()
+        con = sqlite3.connect(Path(self.tmp.name) / "state.db")
+        con.executescript(HISTORY_SCHEMA)
+        sessions = [("s_velha", LARISSA, DM_LARISSA, "dm", "larissa", now - 2 * 86400),
+                    ("s_recente", LARISSA, "800000000000000002", "thread", "Ambiente / #sallo / POP", now - 3 * 3600),
+                    ("s_outra", OTHER, "900000000000000003", "dm", "outra", now - 3600),
+                    ("s_atual", LARISSA, DM_LARISSA, "dm", "larissa", now - 60)]
+        con.executemany("insert into sessions values (?,?,?,?,?,?,?)",
+                        [(i, "discord", u, c, t, d, st) for i, u, c, t, d, st in sessions])
+        old = now - 2 * 86400
+        msgs = [("s_velha", "user", "Combinamos o orçamento da Geolab em R$ 12 mil. " + "detalhe " * 400, old + 10),
+                ("s_velha", "assistant", "Anotado: orçamento Geolab. " + "y" * 7000, old + 20),
+                ("s_velha", "tool", "resultado de ferramenta com segredo", old + 25),
+                ("s_velha", "user", "E a entrega fica para março. " + "nota " * 600, old + 30),
+                ("s_recente", "user", "Vamos fechar o POP de compras na sexta.", now - 3 * 3600 + 10),
+                ("s_recente", "assistant", "Combinado: POP de compras na sexta.", now - 3 * 3600 + 20),
+                ("s_outra", "user", "orçamento pessoal de outra pessoa", now - 3500),
+                ("s_atual", "user", "mensagem de hoje", now - 50)]
+        con.executemany("insert into messages (session_id, role, content, timestamp) values (?,?,?,?)", msgs)
+        con.commit()
+        con.close()
+
+    def call(self, client, **args) -> dict:
+        with mock.patch.object(p, "_reader_client", return_value=client):
+            return json.loads(p.buscar_conversas(args))
+
+    def test_question_reads_the_person_conversations_in_order(self):
+        client = FakeReaderClient(text="Ficou combinado \"orçamento da Geolab em R$ 12 mil\" (DM, 08/12).")
+        res = self.call(client, pergunta="O que combinamos sobre a Geolab?")
+        self.assertEqual((res["modo"], res["conversas"], res["mensagens"]), ("foco", 2, 5))
+        self.assertIn("Geolab", res["resposta"])
+        doc = client.calls[0]["messages"][0]["content"][0]["text"]
+        self.assertLess(doc.index("Geolab"), doc.index("POP de compras"))  # ordem cronológica
+        self.assertIn("Assistente: Combinado", doc)
+        self.assertIn("## Conversa iniciada em", doc)
+        self.assertNotIn("y" * (p.HISTORY_READER_MESSAGE_CHARS + 1), doc)  # mensagem longa cortada
+        for absent in ("outra pessoa", "mensagem de hoje", "segredo"):
+            self.assertNotIn(absent, doc)
+        [row] = self.rows()
+        self.assertEqual((row["kind"], row["fonte"], row["model"]), ("leitura", "conversas", "claude-haiku-5-5"))
+
+    def test_ceiling_keeps_the_most_recent_messages(self):
+        client = FakeReaderClient()
+        with mock.patch.object(p, "HISTORY_READER_MAX_CHARS", 5000), mock.patch.object(reader, "MIN_DOC_CHARS", 100):
+            res = self.call(client, pergunta="O que combinamos?")
+        doc = client.calls[0]["messages"][0]["content"][0]["text"]
+        self.assertIn("POP de compras", doc)
+        self.assertNotIn("Geolab", doc)
+        self.assertIn("consulta", res["limite"])
+
+    def test_short_history_comes_in_full_without_the_reader(self):
+        client = FakeReaderClient()
+        res = self.call(client, pergunta="O que combinamos?", dias=1)
+        self.assertEqual(res["modo"], "integral")
+        self.assertIn("POP de compras", res["historico"])
+        self.assertIn("DADO", res["aviso"])
+        self.assertEqual(client.calls, [])
+
+    def test_reader_failure_falls_back_to_the_keyword_search(self):
+        res = self.call(FakeReaderClient(error=TimeoutError("lento")), pergunta="E a Geolab?", consulta="geolab")
+        self.assertTrue(any("Geolab" in r["texto"] for r in res["resultados"]))
+        self.assertIn("segue o texto integral", res["aviso_leitor"])
+
+    def test_no_previous_conversation(self):
+        self.scope["user_id"], self.scope["chat_id"] = "523456789012345678", "999999999999999999"
+        res = self.call(FakeReaderClient(), pergunta="O que combinamos?")
+        self.assertEqual(res["conversas"], 0)
+        self.assertIn("Não há conversa anterior", res["observacao"])
+
+
 class SchemaTests(unittest.TestCase):
     def _props(self, name: str) -> dict:
         [schema] = [s for n, _, _, s in p.TOOLS if n == name]
@@ -271,6 +413,8 @@ class SchemaTests(unittest.TestCase):
         self.assertIn("pergunta", self._props("prisma_ler_arquivo"))
         self.assertIn("pergunta", self._props("prisma_ler_anexo_canal"))
         self.assertEqual(self._props("prisma_trabalhar_arquivo")["nivel"]["enum"], ["simples", "elaborado"])
+        self.assertIn("pergunta", self._props("prisma_ler_canal"))
+        self.assertIn("pergunta", self._props("prisma_buscar_conversas"))
 
 
 if __name__ == "__main__":
