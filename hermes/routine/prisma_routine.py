@@ -21,7 +21,8 @@ reclamações do dia anterior e manda por DM a Iago (IMPROVEMENTS_DM_USER_ID) as
 --job movimento --period dia|semana (P31, timers das 08:00): posta no canal de cada projeto as tarefas criadas,
 concluídas e atrasadas e as abertas sem responsável ou prazo (routine_project_movement), sem LLM.
 --job custo (P42b, timer diário às 07:30): lê o livro de uso do Hermes (P42a) e o state.db (só leitura) e manda por
-DM a Iago (IMPROVEMENTS_DM_USER_ID) o custo do dia anterior por pessoa, a preço de tabela, sem LLM.
+DM a cada ID de COST_DM_USER_IDS (P48: Iago e Maria Clara; sem ela, IMPROVEMENTS_DM_USER_ID) o custo do dia anterior
+por pessoa, a preço de tabela, sem LLM.
 Variáveis: ROUTINE_SECRET, DISCORD_BOT_TOKEN, ANTHROPIC_API_KEY, OPS_CHANNEL_ID, DISCORD_GUILD_ID e,
 opcionais, PRISMA_GATEWAY_URL, LLM_BASE_URL, LLM_MODEL, ROUTINE_IGNORE_CHANNELS (IDs separados por vírgula).
 """
@@ -865,7 +866,8 @@ def run_improvements(day: date, dry_run: bool) -> int:
 # --- Custo da IA por pessoa (P42b) ---------------------------------------------------------------------------
 # Todo dia às 07:30 (timer prisma-custo, com o mesmo endurecimento do prisma-melhorias): lê o livro de uso que o
 # plugin do Hermes grava (P42a, data/prisma/uso/AAAA-MM-DD.jsonl) e o state.db, os dois só para leitura, calcula o
-# custo do dia anterior por pessoa a preço de tabela e manda a Iago por DM (IMPROVEMENTS_DM_USER_ID). A pessoa é o
+# custo do dia anterior por pessoa a preço de tabela e manda a mesma DM a cada ID de COST_DM_USER_IDS (P48: Iago e
+# Maria Clara; sem a variável, só IMPROVEMENTS_DM_USER_ID). A falha numa DM não impede as outras. A pessoa é o
 # autor da mensagem, gravado em cada linha; chamada em segundo plano sem autor é resolvida pela sessão no
 # state.db. Sem LLM. O journald e o #prisma-operacao recebem só contagens e o total.
 
@@ -1094,6 +1096,16 @@ def chunk_lines(lines: list[str], limit: int = MAX_DM_CHARS) -> list[str]:
     return out
 
 
+def cost_recipients() -> list[str]:
+    """IDs do Discord que recebem a DM do custo: COST_DM_USER_IDS (separados por vírgula ou espaço), sem repetir;
+    sem a variável, IMPROVEMENTS_DM_USER_ID (a DM ia só para Iago até a P48). ID que não é número recusa tudo."""
+    raw = os.environ.get("COST_DM_USER_IDS", "").strip() or env("IMPROVEMENTS_DM_USER_ID")
+    ids = list(dict.fromkeys(i for i in re.split(r"[\s,;]+", raw) if i))
+    if not ids or any(not re.fullmatch(r"\d{5,25}", i) for i in ids):
+        raise RoutineError("env_cost_dm_user_ids_invalido")
+    return ids
+
+
 def run_cost(day: date, dry_run: bool, only_user: str | None = None, partial: bool = False) -> int:
     started = time.monotonic()
     rows = load_usage_rows(HERMES_USAGE_DIR, day)
@@ -1108,15 +1120,24 @@ def run_cost(day: date, dry_run: bool, only_user: str | None = None, partial: bo
     n_people = sum(1 for uid in s["people"] if uid)
     print(f"custo {day.isoformat()}: {len(rows)} linha(s), {n_people} pessoa(s), {s['n_jobs']} trabalho(s) com arquivo, "
           f"total {s['total']:.2f} USD" + ("" if found else ", sem livro do dia"))
+    sent = failures = 0
     if dry_run:
         print("\n".join(lines))
     else:
-        for msg in chunk_lines(lines):
-            send_dm(only_user or env("IMPROVEMENTS_DM_USER_ID"), msg)
-    dest = "por DM" if not dry_run else "(não enviado)"
+        msgs = chunk_lines(lines)
+        for uid in [only_user] if only_user else cost_recipients():
+            try:
+                for msg in msgs:
+                    send_dm(uid, msg)
+            except RoutineError as e:
+                failures += 1
+                print(f"custo: DM falhou ({e.code})", file=sys.stderr)
+                continue
+            sent += 1
+    dest = "(não enviado)" if dry_run else f"por DM a {sent} pessoa(s)" + (f", {failures} falha(s) no envio" if failures else "")
     notify([f"**Custo da IA** · {day.strftime('%d/%m/%Y')}: {n_people} pessoa(s), {s['n_jobs']} trabalho(s) com "
             f"arquivo, relatório {dest}. Concluído em {time.monotonic() - started:.0f} s."])
-    return 0
+    return 1 if failures else 0
 
 
 JOBS = ("contexto", "semana", "melhorias", "movimento", "custo")
@@ -1128,7 +1149,7 @@ def main() -> int:
                         help="contexto (padrão, timer diário), semana (timer de sexta), melhorias (timer diário das 01:00), movimento (timers das 08:00) ou custo (timer diário das 07:30)")
     parser.add_argument("--date", help="AAAA-MM-DD. contexto, melhorias e custo: dia a analisar (padrão: ontem); semana: data de referência (padrão: hoje), a lista é da semana seguinte; movimento: data de referência (padrão: hoje), o período é o dia ou a semana anterior")
     parser.add_argument("--dry-run", action="store_true", help="contexto: gera os resumos sem gravar; semana, melhorias, movimento e custo: imprime as mensagens sem enviar")
-    parser.add_argument("--only-user", help="semana: envia só para este ID do Discord (teste); custo: manda a DM a este ID em vez de Iago")
+    parser.add_argument("--only-user", help="semana: envia só para este ID do Discord (teste); custo: manda a DM só a este ID")
     parser.add_argument("--parcial", action="store_true", help="custo: marca o relatório como parcial (dia ainda em curso)")
     parser.add_argument("--period", choices=PERIODS, default="dia", help="movimento: dia (terça a sexta) ou semana (segunda)")
     parser.add_argument("--only-project", help="movimento: só este projeto (UUID), para teste")
