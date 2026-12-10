@@ -96,6 +96,17 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("- Lucas, 14:32: POP.RH.02.docx, POP.RH.02.pdf — US$ 2,00, 3 rodadas", text)
         self.assertIn("sem arquivo gerado — US$ 1,00, 3 rodadas, falhou (timeout)", text)
 
+    def test_reading_with_focus_has_its_own_group(self):  # P52
+        rows = [conversa(output=100_000),
+                {"ts": ts(10), "kind": "leitura", "session_id": "s1", "user_id": LUCAS, "user_name": "Lucas",
+                 "model": "claude-haiku-5-5", "input": 400_000, "output": 20_000}]  # US$ 0,04 + 0,01
+        s = r.summarize_cost(rows, {})
+        self.assertAlmostEqual(s["people"][LUCAS]["leitura"], 0.05)
+        self.assertAlmostEqual(s["totals"]["auxiliares"], 0.0)
+        text = "\n".join(r.render_cost(DAY, s, str))
+        self.assertIn("Total US$ 1,05: conversa US$ 1,00 · leitura US$ 0,05", text)
+        self.assertIn("1. Lucas — US$ 1,05 (conversa US$ 1,00 · leitura US$ 0,05)", text)
+
     def test_name_from_discord_when_ledger_has_none(self):
         rows = [{"ts": ts(10), "kind": "auxiliar:compression", "session_id": "s9", "user_id": "",
                  "model": "claude-sonnet-5-5", "output": 100_000}]
