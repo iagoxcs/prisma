@@ -68,6 +68,7 @@ export interface Category {
 
 export interface Task {
   id: string;
+  code: number; // P50: código sequencial único em todo o Prisma (exibido como #252 por taskCode)
   project_id: string;
   category_id: string | null;
   title: string;

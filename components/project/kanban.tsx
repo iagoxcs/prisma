@@ -28,7 +28,7 @@ import { useAuth } from "@/components/auth-provider";
 import { TaskImport } from "@/components/project/task-import";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { shortDate } from "@/lib/format";
+import { shortDate, taskCode } from "@/lib/format";
 import { useAvatarUrls } from "@/lib/avatar";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { getSupabase } from "@/lib/supabase/client";
@@ -276,7 +276,11 @@ export function Kanban({
     const n = list.includes(String(activeKey)) ? list.length : list.length + 1;
     return { col, pos: (at < 0 ? n - 1 : at) + 1, n };
   };
-  const titleOf = (id: UniqueIdentifier) => byId.get(String(id))?.title ?? "";
+  // Código e título (P50): "#252 Relatório mensal".
+  const titleOf = (id: UniqueIdentifier) => {
+    const t = byId.get(String(id));
+    return t ? `${taskCode(t.code)} ${t.title}` : "";
+  };
 
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Tarefa ${titleOf(active.id)} selecionada.`,
@@ -646,7 +650,10 @@ function TaskCard({
           {cat.name}
         </span>
       )}
-      <span className={cn("text-[0.9375rem] font-medium", status === "done" && "text-muted-foreground")}>{t.title}</span>
+      <span className={cn("text-[0.9375rem] font-medium", status === "done" && "text-muted-foreground")}>
+        <span className="num mr-1.5 text-[0.8125rem] font-normal text-muted-foreground">{taskCode(t.code)}</span>
+        {t.title}
+      </span>
       <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-muted-foreground">
         {assignee ? (
           <UserAvatar name={assignee} url={photoOf.get(t.assignee_id!)} />
