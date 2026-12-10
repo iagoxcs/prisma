@@ -29,14 +29,16 @@ insert into public.tasks (id, project_id, title, created_by) values
   ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000b1', 'Tarefa D1', '00000000-0000-0000-0000-0000000000a2');
 
 -- ---------------------------------------------------------------------------
--- seed: 180 linhas (5 perfis × 36 capacidades), igual ao comportamento anterior
+-- seed: 185 linhas (5 perfis × 37 capacidades; P51 trouxe alerts.contract_expiry, de fábrica só na diretoria)
 -- ---------------------------------------------------------------------------
 do $$ begin
-  if (select count(*) from public.role_permissions) <> 180 then raise exception 'SEED: esperava 180 linhas'; end if;
+  if (select count(*) from public.role_permissions) <> 185 then raise exception 'SEED: esperava 185 linhas'; end if;
   if exists (select 1 from public.role_permissions where role = 'externo' and allowed and permission <> 'task.edit_assigned') then
     raise exception 'SEED: externo com permissão além de editar as tarefas atribuídas';
   end if;
-  if exists (select 1 from public.role_permissions where role = 'admin' and not allowed) then raise exception 'SEED: admin sem permissão'; end if;
+  if exists (select 1 from public.role_permissions where role = 'admin' and not allowed and permission <> 'alerts.contract_expiry') then
+    raise exception 'SEED: admin sem permissão';
+  end if;
   if not (select allowed from public.role_permissions where role = 'consultor' and permission = 'task.create') then
     raise exception 'SEED: consultor deveria criar tarefas';
   end if;
