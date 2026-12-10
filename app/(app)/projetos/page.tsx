@@ -405,7 +405,11 @@ function ProjetosLista() {
                           aria-hidden
                         />
                         {g.name}
-                        <span className="num text-sm font-normal text-muted-foreground">{g.items.length}</span>
+                        <span className="num text-sm font-normal text-muted-foreground">
+                          <span className="sr-only">, </span>
+                          {g.items.length}
+                          <span className="sr-only">{g.items.length === 1 ? " projeto" : " projetos"}</span>
+                        </span>
                       </button>
                     </h2>
                     <div id={`projetos-lista-${g.id}`} hidden={!open}>
