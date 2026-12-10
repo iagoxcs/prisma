@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Archive, Search } from "lucide-react";
+import { Archive, ChevronDown, Search } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
@@ -17,6 +17,7 @@ import { MSG_ERROR, ROW_LIST, SELECT_CLASS } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { inScope, useProjectScope } from "@/lib/use-project-scope";
 import { useStoredFlag } from "@/lib/use-stored-flag";
+import { useStoredSet } from "@/lib/use-stored-set";
 import { PROJECT_STATUS_LABEL, todayISO, type Client, type Person, type Project, type ProjectStatus } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 
@@ -30,6 +31,12 @@ const PAGE_SIZES = [10, 25, 50, 100] as const;
 const DEFAULT_SIZE = 25;
 const SIZE_KEY = "prisma-projects-page-size";
 const SHOW_ARCHIVED_KEY = "prisma.projetos.arquivados";
+// P49: agrupar por cliente (ligado de início) e clientes recolhidos, guardados no navegador.
+const GROUP_KEY = "prisma.projetos.agrupar";
+const COLLAPSED_KEY = "prisma.projetos.clientes-recolhidos";
+const NO_CLIENT = "sem-cliente";
+
+type ClientGroup = { id: string; name: string; items: Project[] };
 
 // Busca sem diferenciar acentos nem maiúsculas.
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -67,6 +74,10 @@ function ProjetosLista() {
   const { ready: scopeReady, ids: scopeIds, key: scopeKey } = scope;
   // E6: arquivados ficam fora; "Mostrar arquivados" os inclui na lista, marcados (escolha guardada no navegador).
   const [showArchived, setShowArchived] = useStoredFlag(SHOW_ARCHIVED_KEY);
+  // P49: com o agrupamento, cada cliente vira uma seção recolhível e a lista não pagina. Quem não vê clientes não agrupa.
+  const [groupPref, setGroupPref] = useStoredFlag(GROUP_KEY, true);
+  const grouped = canSeeClients && groupPref;
+  const [collapsed, setCollapsed] = useStoredSet(COLLAPSED_KEY);
 
   useEffect(() => {
     if (!scopeReady) return;
@@ -203,6 +214,27 @@ function ProjetosLista() {
   }, [loading, rawPage, page, setQuery]);
   const pageItems = filtered.slice((page - 1) * size, page * size);
 
+  // Clientes em ordem alfabética, "Sem cliente" no fim; dentro de cada um, a ordem escolhida em "Ordenar".
+  const groups = useMemo<ClientGroup[]>(() => {
+    if (!grouped) return [];
+    const map = new Map<string, ClientGroup>();
+    for (const p of filtered) {
+      const id = p.client_id && p.clients?.name ? p.client_id : NO_CLIENT;
+      const g = map.get(id) ?? { id, name: id === NO_CLIENT ? "Sem cliente" : p.clients!.name, items: [] };
+      g.items.push(p);
+      map.set(id, g);
+    }
+    return [...map.values()].sort((a, b) =>
+      a.id === NO_CLIENT ? 1 : b.id === NO_CLIENT ? -1 : a.name.localeCompare(b.name, "pt-BR"),
+    );
+  }, [grouped, filtered]);
+
+  function toggleGroup(id: string) {
+    const next = new Set(collapsed);
+    if (!next.delete(id)) next.add(id);
+    setCollapsed(next);
+  }
+
   function changeSize(next: number) {
     try {
       localStorage.setItem(SIZE_KEY, String(next));
@@ -210,6 +242,44 @@ function ProjetosLista() {
       // Sem armazenamento: a escolha vale só pela URL.
     }
     setQuery({ size: String(next) });
+  }
+
+  const emptyState =
+    filtered.length > 0 ? null : projects.length > 0 && filtering ? (
+      <li className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        Nenhum projeto corresponde aos filtros. Limpe os filtros para ver todos.
+        <Button type="button" variant="outline" onClick={clearFilters}>Limpar filtros</Button>
+      </li>
+    ) : (
+      <li className="text-sm text-muted-foreground">{canCreate ? "Nenhum projeto ainda. Crie o primeiro acima." : "Nenhum projeto visível para você."}</li>
+    );
+
+  // Uma linha da lista. No modo agrupado o cliente já está no título da seção.
+  function projectRow(p: Project, showClient: boolean) {
+    const overdue = !!p.end_date && p.end_date < today && p.status !== "concluido" && p.status !== "cancelado";
+    return (
+      <Link
+        href={`/projeto/?id=${p.id}`}
+        className="surface-card flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors duration-150 hover:bg-accent"
+      >
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-[0.9375rem] font-medium">{p.name}</span>
+          {showClient && p.clients?.name && <span className="truncate text-[0.8125rem] text-muted-foreground">{p.clients.name}</span>}
+        </span>
+        <span className="flex items-center gap-3">
+          {p.archived_at && (
+            <span className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-0.5 text-xs text-muted-foreground">
+              <Archive className="size-3.5" strokeWidth={1.75} aria-hidden /> Arquivado
+            </span>
+          )}
+          {overdue && !p.archived_at && <span className={cn("num rounded-md px-2.5 py-0.5 text-xs", OVERDUE_BADGE)}>vencido {shortDate(p.end_date!)}</span>}
+          <span className="flex items-center gap-2">
+            <span className="size-2 rounded-full" style={{ background: PROJECT_STATUS_COLOR[p.status] }} />
+            {PROJECT_STATUS_LABEL[p.status]}
+          </span>
+        </span>
+      </Link>
+    );
   }
 
   return (
@@ -284,7 +354,21 @@ function ProjetosLista() {
             {filtering && (
               <Button type="button" variant="ghost" onClick={clearFilters}>Limpar filtros</Button>
             )}
-            <label className="ml-auto flex min-h-11 items-center gap-2 text-foreground">
+            {canSeeClients && (
+              <label className="ml-auto flex min-h-11 items-center gap-2 text-foreground">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={groupPref}
+                  onChange={(e) => {
+                    setGroupPref(e.target.checked);
+                    setQuery({});
+                  }}
+                />
+                Agrupar por cliente
+              </label>
+            )}
+            <label className={cn("flex min-h-11 items-center gap-2 text-foreground", !canSeeClients && "ml-auto")}>
               <input type="checkbox" className="size-4 accent-primary" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
               Mostrar arquivados
             </label>
@@ -301,47 +385,57 @@ function ProjetosLista() {
             )}
           </div>
 
-          <ul className={ROW_LIST}>
-            {pageItems.map((p) => {
-              const overdue = !!p.end_date && p.end_date < today && p.status !== "concluido" && p.status !== "cancelado";
-              return (
-                <li key={p.id}>
-                  <Link
-                    href={`/projeto/?id=${p.id}`}
-                    className="surface-card flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors duration-150 hover:bg-accent"
-                  >
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-[0.9375rem] font-medium">{p.name}</span>
-                      {p.clients?.name && <span className="truncate text-[0.8125rem] text-muted-foreground">{p.clients.name}</span>}
-                    </span>
-                    <span className="flex items-center gap-3">
-                      {p.archived_at && (
-                        <span className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-0.5 text-xs text-muted-foreground">
-                          <Archive className="size-3.5" strokeWidth={1.75} aria-hidden /> Arquivado
+          {grouped ? (
+            <div className="space-y-5">
+              {groups.map((g) => {
+                const open = !collapsed.has(g.id);
+                return (
+                  <section key={g.id} className="space-y-2" aria-labelledby={`projetos-${g.id}`}>
+                    <h2 id={`projetos-${g.id}`} className="text-base font-semibold">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-controls={`projetos-lista-${g.id}`}
+                        onClick={() => toggleGroup(g.id)}
+                        className="-ml-2 flex min-h-11 items-center gap-2 rounded-md px-2 text-left transition-colors duration-150 hover:bg-accent"
+                      >
+                        <ChevronDown
+                          className={cn("size-4 shrink-0 text-brand-mid transition-transform duration-200 motion-reduce:transition-none", !open && "-rotate-90")}
+                          strokeWidth={1.75}
+                          aria-hidden
+                        />
+                        {g.name}
+                        <span className="num text-sm font-normal text-muted-foreground">
+                          <span className="sr-only">, </span>
+                          {g.items.length}
+                          <span className="sr-only">{g.items.length === 1 ? " projeto" : " projetos"}</span>
                         </span>
+                      </button>
+                    </h2>
+                    <div id={`projetos-lista-${g.id}`} hidden={!open}>
+                      {open && (
+                        <ul className={ROW_LIST}>
+                          {g.items.map((p) => (
+                            <li key={p.id}>{projectRow(p, false)}</li>
+                          ))}
+                        </ul>
                       )}
-                      {overdue && !p.archived_at && <span className={cn("num rounded-md px-2.5 py-0.5 text-xs", OVERDUE_BADGE)}>vencido {shortDate(p.end_date!)}</span>}
-                      <span className="flex items-center gap-2">
-                        <span className="size-2 rounded-full" style={{ background: PROJECT_STATUS_COLOR[p.status] }} />
-                        {PROJECT_STATUS_LABEL[p.status]}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-            {filtered.length === 0 &&
-              (projects.length > 0 && filtering ? (
-                <li className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                  Nenhum projeto corresponde aos filtros. Limpe os filtros para ver todos.
-                  <Button type="button" variant="outline" onClick={clearFilters}>Limpar filtros</Button>
-                </li>
-              ) : (
-                <li className="text-sm text-muted-foreground">{canCreate ? "Nenhum projeto ainda. Crie o primeiro acima." : "Nenhum projeto visível para você."}</li>
+                    </div>
+                  </section>
+                );
+              })}
+              {emptyState && <ul className={ROW_LIST}>{emptyState}</ul>}
+            </div>
+          ) : (
+            <ul className={ROW_LIST}>
+              {pageItems.map((p) => (
+                <li key={p.id}>{projectRow(p, true)}</li>
               ))}
-          </ul>
+              {emptyState}
+            </ul>
+          )}
 
-          {filtered.length > 0 && (
+          {!grouped && filtered.length > 0 && (
             <Pagination
               total={filtered.length}
               page={page}
