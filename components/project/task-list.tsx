@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { getSupabase } from "@/lib/supabase/client";
-import { shortDate } from "@/lib/format";
+import { parseTaskCode, shortDate, taskCode } from "@/lib/format";
 import { categoryColor, OVERDUE_BADGE, TASK_STATUS_DOT } from "@/lib/theme/status";
 import { MSG_ERROR, MSG_OK, SELECT_CLASS } from "@/lib/ui";
 import { usePageSize } from "@/lib/use-page-size";
@@ -17,10 +17,11 @@ import { Select } from "@/components/ui/select";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAvatarUrls } from "@/lib/avatar";
 
-type SortKey = "title" | "category" | "status" | "assignee" | "start" | "due";
+type SortKey = "code" | "title" | "category" | "status" | "assignee" | "start" | "due";
 type Sort = { key: SortKey; dir: "asc" | "desc" };
 
 const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: "code", label: "Código" },
   { key: "title", label: "Tarefa" },
   { key: "category", label: "Escopo" },
   { key: "status", label: "Status" },
@@ -78,9 +79,11 @@ export function TaskList({
 
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("pt-BR");
+    // "#252" ou "252" também acha a tarefa pelo código (P50).
+    const code = parseTaskCode(term);
     const filtered = tasks.filter(
       (t) =>
-        (!term || t.title.toLocaleLowerCase("pt-BR").includes(term)) &&
+        (!term || t.title.toLocaleLowerCase("pt-BR").includes(term) || t.code === code) &&
         (!assignee || t.assignee_id === assignee) &&
         (!category || t.category_id === category) &&
         // Canceladas só aparecem pelo filtro "Canceladas"; "Todos" mostra as demais.
@@ -88,6 +91,7 @@ export function TaskList({
     );
     const value = (t: Task): string | number | null => {
       switch (sort.key) {
+        case "code": return t.code;
         case "title": return t.title;
         case "category": return t.category_id ? (cats.get(t.category_id)?.name ?? null) : null;
         case "status": return STATUS_ORDER[t.status];
@@ -203,8 +207,8 @@ export function TaskList({
       <div className="flex flex-wrap items-center gap-2">
         <Input
           type="search"
-          aria-label="Buscar tarefa por título"
-          placeholder="Buscar tarefa"
+          aria-label="Buscar tarefa por título ou código"
+          placeholder="Buscar por título ou código"
           className="min-w-56 flex-1"
           value={search}
           onChange={(e) => filter(setSearch)(e.target.value)}
@@ -275,7 +279,7 @@ export function TaskList({
         <p className="surface-card px-4 py-6 text-sm text-muted-foreground">Nenhuma tarefa com esses filtros.</p>
       ) : (
         <div className="surface-card overflow-x-auto">
-          <table className="w-full min-w-[46rem] text-left text-sm">
+          <table className="w-full min-w-[50rem] text-left text-sm">
             <thead>
               <tr className="border-b">
                 {selectable && (
@@ -326,12 +330,13 @@ export function TaskList({
                         <input
                           type="checkbox"
                           className="size-4 accent-primary"
-                          aria-label={`Selecionar ${t.title}`}
+                          aria-label={`Selecionar ${taskCode(t.code)} ${t.title}`}
                           checked={picked.has(t.id)}
                           onChange={() => toggleOne(t.id)}
                         />
                       </td>
                     )}
+                    <td className="num px-4 whitespace-nowrap text-muted-foreground">{taskCode(t.code)}</td>
                     <td className="px-2">
                       <button
                         type="button"

@@ -12,7 +12,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { downloadFile, formatSize } from "@/lib/attachments";
-import { dateTime, shortDate } from "@/lib/format";
+import { dateTime, shortDate, taskCode } from "@/lib/format";
 import { getSupabase } from "@/lib/supabase/client";
 import { OVERDUE_BADGE, TASK_STATUS_COLOR } from "@/lib/theme/status";
 import { MSG_ERROR, OVERLAY, SELECT_CLASS as BASE_SELECT, TEXTAREA_CLASS, restoreFocus, trapFocus } from "@/lib/ui";
@@ -113,7 +113,7 @@ export function TaskPanel({
             ref={asideRef}
             role="dialog"
             aria-modal="true"
-            aria-label={`Detalhes da tarefa: ${task.title}`}
+            aria-label={`Detalhes da tarefa ${taskCode(task.code)}: ${task.title}`}
             tabIndex={-1}
             className="h-full w-full max-w-xl space-y-7 overflow-y-auto border-glass-edge bg-popover p-6 text-popover-foreground shadow-[var(--glass-shadow)] outline-none md:rounded-2xl md:border md:p-7"
             onClick={(e) => e.stopPropagation()}
@@ -131,6 +131,7 @@ export function TaskPanel({
                 </Button>
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem]">
+                <span className="num text-muted-foreground" title="Código da tarefa">{taskCode(task.code)}</span>
                 <span className="flex items-center gap-1.5 text-muted-foreground">
                   <span className="size-2 shrink-0 rounded-full" style={{ background: TASK_STATUS_COLOR[task.status] }} aria-hidden />
                   {TASK_STATUS_LABEL[task.status]}
