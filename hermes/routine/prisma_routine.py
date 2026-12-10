@@ -886,7 +886,8 @@ PRICES: dict[str, dict[str, float]] = {
     "gpt-4o-transcribe": {"input": 2.50, "output": 10.0, "audio": 6.0},
 }
 CACHE_WRITE_FACTOR = {"conversa": 2.0}  # demais tipos: 1,25
-COST_GROUPS = (("conversa", "conversa"), ("arquivo", "arquivos"), ("voz", "voz"), ("auxiliar", "auxiliares"))
+COST_GROUPS = (("conversa", "conversa"), ("arquivo", "arquivos"), ("leitura", "leitura"), ("voz", "voz"),
+               ("auxiliar", "auxiliares"))  # leitura: leitura com foco pelo Haiku (P52)
 
 
 def price_for(model: str | None) -> dict[str, float] | None:
@@ -1037,6 +1038,8 @@ def _person_parts(p: dict) -> str:
         avg = p["arquivos"] / p["jobs"]
         fail = f", {p['failed']} com falha" if p["failed"] else ""
         parts.append(f"{p['jobs']} arquivo{'s' if p['jobs'] != 1 else ''} {usd(p['arquivos'])}, média {usd(avg)}{fail}")
+    if p["leitura"] >= 0.005:
+        parts.append(f"leitura {usd(p['leitura'])}")
     if p["voz"] >= 0.005:
         parts.append(f"voz {usd(p['voz'])}")
     if p["auxiliares"] >= 0.005:
@@ -1053,6 +1056,8 @@ def render_cost(day: date, s: dict, name_of, partial: bool = False) -> list[str]
     summary = [f"conversa {usd(t['conversa'])}"]
     if s["n_jobs"]:
         summary.append(f"{s['n_jobs']} arquivo{'s' if s['n_jobs'] != 1 else ''} {usd(t['arquivos'])}")
+    if t["leitura"] >= 0.005:
+        summary.append(f"leitura {usd(t['leitura'])}")
     if t["voz"] >= 0.005:
         summary.append(f"voz {usd(t['voz'])}")
     if t["auxiliares"] >= 0.005:
