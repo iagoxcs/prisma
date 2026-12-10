@@ -1488,6 +1488,10 @@ export type Database = {
         Args: never
         Returns: Database["public"]["Enums"]["user_role"]
       }
+      generate_contract_expiry_notifications: {
+        Args: { p_today?: string }
+        Returns: number
+      }
       generate_deadline_notifications: { Args: never; Returns: number }
       generate_missing_due_date_notifications: { Args: never; Returns: number }
       generate_routine_tasks: {
