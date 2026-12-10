@@ -178,6 +178,30 @@ class RunTests(unittest.TestCase):
         r.run_cost(DAY, dry_run=False, only_user="999999999999999999")
         self.assertEqual(self.dm.call_args[0][0], "999999999999999999")
 
+    def test_sends_same_report_to_every_recipient(self):
+        with mock.patch.dict(os.environ, {"COST_DM_USER_IDS": f"1570233296648937472, {MARIA},1570233296648937472"}):
+            self.assertEqual(r.run_cost(DAY, dry_run=False), 0)
+        self.assertEqual([c[0][0] for c in self.dm.call_args_list], ["1570233296648937472", MARIA])
+        self.assertEqual(self.dm.call_args_list[0][0][1], self.dm.call_args_list[1][0][1])
+        self.assertIn("relatório por DM a 2 pessoa(s).", self.notify.call_args[0][0][0])
+
+    def test_failed_dm_does_not_block_the_others(self):
+        def send(uid, _text):
+            if uid == "1570233296648937472":
+                raise r.RoutineError("dm_indisponivel")
+        self.dm.side_effect = send
+        with mock.patch.dict(os.environ, {"COST_DM_USER_IDS": f"1570233296648937472,{MARIA}"}):
+            self.assertEqual(r.run_cost(DAY, dry_run=False), 1)
+        self.assertEqual(self.dm.call_args_list[-1][0][0], MARIA)
+        self.assertIn("por DM a 1 pessoa(s), 1 falha(s) no envio", self.notify.call_args[0][0][0])
+
+    def test_invalid_recipient_stops_before_sending(self):
+        with mock.patch.dict(os.environ, {"COST_DM_USER_IDS": f"{MARIA},maria"}):
+            with self.assertRaises(r.RoutineError) as ctx:
+                r.run_cost(DAY, dry_run=False)
+        self.assertEqual(ctx.exception.code, "env_cost_dm_user_ids_invalido")
+        self.dm.assert_not_called()
+
     def test_missing_ledger_day_is_flagged(self):
         r.run_cost(date(2026, 12, 6), dry_run=False)
         self.assertIn("livro de uso do dia não existe", self.dm.call_args[0][1])
