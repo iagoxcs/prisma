@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Download } from "lucide-react";
 import { DOC_CATEGORIES, DocCategoryField, useCanCategorize } from "@/components/documents/doc-category";
 import { Pagination } from "@/components/pagination";
@@ -17,6 +17,7 @@ import { MSG_ERROR, SELECT_CLASS } from "@/lib/ui";
 import { usePageSize } from "@/lib/use-page-size";
 import { useQuery } from "@/lib/use-query";
 import { inScope, useProjectScope, waitScope } from "@/lib/use-project-scope";
+import { useStoredSet } from "@/lib/use-stored-set";
 import { DOC_CATEGORY_LABEL, type DocCategory, type ProjectDocument } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 
@@ -38,48 +39,8 @@ const KNOWN_EXT = Object.values(FILE_TYPES).flatMap((t) => t.ext);
 type Option = { id: string; name: string };
 type Group = { id: string; name: string; client: string | null; docs: ProjectDocument[] };
 
-// Projetos recolhidos no GED, guardados no navegador (ids em JSON).
+// Projetos recolhidos no GED, guardados no navegador.
 const COLLAPSED_KEY = "prisma-documents-collapsed";
-const COLLAPSED_EVENT = "prisma-documents-collapsed-change";
-
-function readCollapsed() {
-  try {
-    return localStorage.getItem(COLLAPSED_KEY) ?? "[]";
-  } catch {
-    return "[]";
-  }
-}
-
-function subscribeCollapsed(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(COLLAPSED_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(COLLAPSED_EVENT, onChange);
-  };
-}
-
-// No export estático, o HTML e a hidratação saem tudo expandido; o estado salvo entra após a montagem.
-function useCollapsed(): [Set<string>, (ids: Set<string>) => void] {
-  const raw = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => "[]");
-  const collapsed = useMemo(() => {
-    try {
-      const ids: unknown = JSON.parse(raw);
-      return new Set(Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : []);
-    } catch {
-      return new Set<string>();
-    }
-  }, [raw]);
-  const setCollapsed = useCallback((ids: Set<string>) => {
-    try {
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]));
-    } catch {
-      /* navegação privada: o estado não persiste */
-    }
-    window.dispatchEvent(new Event(COLLAPSED_EVENT));
-  }, []);
-  return [collapsed, setCollapsed];
-}
 
 // Índice de anexos (GED). Sem projectId: todos os projetos visíveis, agrupados e recolhíveis; com projectId: só o projeto.
 // Paginação no servidor; a RLS da view (security_invoker) decide o que cada pessoa enxerga.
@@ -95,7 +56,7 @@ export function DocumentIndex({ projectId }: { projectId?: string }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = usePageSize("documents");
   const [error, setError] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useCollapsed();
+  const [collapsed, setCollapsed] = useStoredSet(COLLAPSED_KEY);
   const canCategorize = useCanCategorize();
 
   // Busca por nome com debounce de 300ms.
