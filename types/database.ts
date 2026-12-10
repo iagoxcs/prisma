@@ -1134,6 +1134,7 @@ export type Database = {
           assignee_id: string | null
           category_id: string | null
           client_owner: string | null
+          code: number
           concluded_at: string | null
           created_at: string
           created_by: string | null
@@ -1153,6 +1154,7 @@ export type Database = {
           assignee_id?: string | null
           category_id?: string | null
           client_owner?: string | null
+          code?: never
           concluded_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -1172,6 +1174,7 @@ export type Database = {
           assignee_id?: string | null
           category_id?: string | null
           client_owner?: string | null
+          code?: never
           concluded_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -1280,6 +1283,7 @@ export type Database = {
           project_name: string | null
           size_bytes: number | null
           storage_path: string | null
+          task_code: number | null
           task_id: string | null
           task_title: string | null
           uploaded_by: string | null
