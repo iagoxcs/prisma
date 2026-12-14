@@ -128,6 +128,7 @@ F1 Saúde do projeto · F4 Encerramento com lições aprendidas · F6 Briefing s
 | 10/12/2026 | P52 (pedido de Iago) | O Haiku faz o operacional e o Sonnet fica com a análise, a estruturação e o que é de fato pesado: compressão, leitura de imagem, leitura de documento com pergunta e trabalho mecânico com arquivo vão para o Haiku; a conversa e o trabalho elaborado com arquivo ficam no Sonnet. Sem Opus em nenhum caminho. Na 0.29.0, a leitura de mensagens antigas (conversas anteriores e canal) com pergunta também vai para o Haiku |
 | 10/12/2026 | P53 (pedido de Iago) | O Markdown do Conhecimento mostra tabelas e listas de tarefas; dos recursos do GFM, só esses dois entram, e os links em texto solto seguem a P46 |
 | 14/12/2026 | P54 (pedido de Iago) | Microsoft 365 no bot pelo plugin e pelo ai-gateway, não por um servidor MCP separado (um MCP não recebe o autor da sessão, spike S1). Teams: reuniões com link na agenda e transcrição de reunião virando ata no Contexto; chats e canais fora. Só contas da Ambiente. Agenda e e-mail só na DM. E-mail só leitura. Vincular exige assistant.use, sem capacidade nova |
+| 14/12/2026 | P54e (Iago) | Cancelar um evento sem convidados que a própria pessoa organizou o tira da agenda (`DELETE` no Graph), só depois do ✅. Ele vai para os Itens Excluídos do Outlook, de onde dá para recuperar. Com convidados, o organizador cancela com aviso e o convidado recusa |
 
 ## 4. Decisões pendentes
 
