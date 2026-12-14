@@ -1179,6 +1179,7 @@ async function handleResume(requestId: string): Promise<Response> {
       if (!rotated?.length) continue; // confirmada ou cancelada no meio do caminho
       out.push({
         pending_id: r.id,
+        tool: r.tool, // P54e: o plugin distingue a prévia da agenda (cabeçalho e nota)
         discord_user_id: r.discord_user_id,
         channel_id: r.discord_channel_id,
         message_id: r.discord_message_id,
