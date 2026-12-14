@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Camera, KeyRound, MessageCircle } from "lucide-react";
+import { Camera, KeyRound, Mail, MessageCircle } from "lucide-react";
 import type { UserIdentity } from "@supabase/supabase-js";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { AVATAR_BUCKET, AVATAR_INPUT_TYPES, avatarExtension, toAvatarBlob, useAvatarUrls } from "@/lib/avatar";
+import { M365_FUNCTION, M365_LINKED_PARAM, m365ErrorMessage } from "@/lib/m365";
 import { checkNewPassword, isPwned, MIN_PASSWORD, passwordErrorMessage } from "@/lib/password";
 import { getSupabase } from "@/lib/supabase/client";
 import { MSG_ERROR, MSG_OK } from "@/lib/ui";
@@ -68,7 +69,7 @@ function Conta() {
 
   // Limpa a URL de retorno e recarrega as identidades quando a troca do ?code= termina.
   useEffect(() => {
-    if (params.has("error") || params.has("code")) router.replace("/conta/");
+    if (params.has("error") || params.has("code") || params.has(M365_LINKED_PARAM)) router.replace("/conta/");
     load();
     const { data: sub } = getSupabase().auth.onAuthStateChange((event) => {
       if (event === "USER_UPDATED" || event === "SIGNED_IN") setTimeout(load, 0);
@@ -169,6 +170,9 @@ function Conta() {
         </section>
       )}
 
+      {/* P54: mesma capacidade do assistente; a m365-link confere de novo no banco (role_can). */}
+      {can("assistant.use") && <MicrosoftSection userId={profile.id} linked={params.get(M365_LINKED_PARAM) === "conectado"} />}
+
       <ConfirmDialog
         open={confirmUnlink}
         title="Desvincular o Discord?"
@@ -180,6 +184,120 @@ function Conta() {
         onCancel={() => setConfirmUnlink(false)}
       />
     </div>
+  );
+}
+
+interface M365Connection {
+  email: string;
+  display_name: string;
+  linked_at: string;
+}
+
+// Microsoft 365 (P54): o assistente lê a agenda e os e-mails da pessoa e muda a agenda com prévia, só na DM.
+// Conectar abre a Microsoft pela m365-link (start); o retorno passa por /conta/microsoft/. Desconectar apaga a
+// própria linha (RLS): os tokens somem do Prisma. A tabela não deixa o front ler os tokens.
+function MicrosoftSection({ userId, linked }: { userId: string; linked: boolean }) {
+  const [conn, setConn] = useState<M365Connection | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(linked ? "Conta Microsoft conectada." : null);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+
+  const load = useCallback(
+    () =>
+      getSupabase()
+        .from("m365_connections")
+        .select("email, display_name, linked_at")
+        .eq("user_id", userId)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (error) setError("Não foi possível carregar a conta Microsoft.");
+          else setConn(data);
+        }),
+    [userId],
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function connect() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const { data, error } = await getSupabase().functions.invoke(M365_FUNCTION, { body: { action: "start" } });
+    if (error || typeof data?.url !== "string") {
+      const detail = await (error as { context?: Response } | null)?.context?.json().catch(() => null);
+      setBusy(false);
+      setError(m365ErrorMessage(detail));
+      return;
+    }
+    window.location.assign(data.url);
+  }
+
+  async function disconnect() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const { error } = await getSupabase().from("m365_connections").delete().eq("user_id", userId);
+    setBusy(false);
+    setConfirmDisconnect(false);
+    if (error) setError("Não foi possível desconectar a conta Microsoft. Tente de novo.");
+    else setNotice("Conta Microsoft desconectada. O assistente não lê mais sua agenda nem seus e-mails.");
+    load();
+  }
+
+  return (
+    <section className="surface-card space-y-4 p-5">
+      <div className="flex items-start gap-3">
+        <Mail className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold">Microsoft 365 (Outlook e Teams)</h2>
+          <p className="text-sm text-muted-foreground">
+            Conecte sua conta da Ambiente para o assistente do Prisma, na mensagem direta do Discord, ler sua agenda e
+            seus e-mails e marcar reuniões do Teams. Ele não envia e-mails, e toda mudança na agenda espera a sua
+            confirmação.
+          </p>
+        </div>
+      </div>
+
+      {conn === undefined && !error && <p className="text-sm text-muted-foreground">Carregando…</p>}
+
+      {conn && (
+        <div className="space-y-3">
+          <p className="text-sm">
+            Conectada a <span className="font-medium">{conn.email}</span>
+            <span className="text-muted-foreground">
+              {" "}desde{" "}
+              <span className="num">{new Date(conn.linked_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span>
+            </span>
+          </p>
+          <Button variant="outline" disabled={busy} onClick={() => setConfirmDisconnect(true)}>
+            Desconectar
+          </Button>
+        </div>
+      )}
+
+      {conn === null && (
+        <Button disabled={busy} onClick={connect}>
+          {busy ? "Abrindo a Microsoft…" : "Conectar conta Microsoft"}
+        </Button>
+      )}
+
+      {notice && <p role="status" className={MSG_OK}>{notice}</p>}
+      {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
+
+      <ConfirmDialog
+        open={confirmDisconnect}
+        title="Desconectar a conta Microsoft?"
+        description="O assistente deixa de ler sua agenda e seus e-mails, e o Prisma apaga o acesso guardado. Para tirar também a permissão do lado da Microsoft, remova o app Prisma – assistente em myapps.microsoft.com. Dá para conectar de novo depois."
+        confirmLabel="Desconectar"
+        destructive
+        busy={busy}
+        onConfirm={disconnect}
+        onCancel={() => setConfirmDisconnect(false)}
+      />
+    </section>
   );
 }
 
