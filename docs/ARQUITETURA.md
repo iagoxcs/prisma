@@ -141,6 +141,20 @@ Cada pessoa liga a própria conta Microsoft 365 da Ambiente (Outlook e Teams), e
 - O `ai_actions_log` guarda só a contagem ou o código do erro, nunca assunto, corpo ou participantes. O limite de 30 chamadas por minuto vale também aqui.
 - Lógica pura em `supabase/functions/ai-gateway/m365.ts`, com testes em `m365.test.ts` (Graph simulado).
 
+**Agenda com prévia (P54e):**
+- Ações `m365_create_event`, `m365_update_event`, `m365_cancel_event` e `m365_respond_event` no mesmo propose/commit das tarefas, com `project_id` nulo. A retomada depois de reinício (O3) vale igual.
+- No propose, o gateway resolve os participantes no diretório, lê o evento e monta o pedido ao Graph. O commit envia exatamente esse pedido: nada é resolvido de novo depois do ✅.
+- A prévia mostra o horário em Brasília, os participantes com nome e e-mail, Teams sim ou não, conflitos na agenda da própria pessoa e **"Os convites serão enviados para: …"** (ou para quem vai a atualização, o cancelamento ou a resposta).
+- Regras:
+  - Só quem organizou altera.
+  - Cancelar: o organizador cancela com mensagem aos convidados. O evento sem convidados vai para os Itens Excluídos do Outlook (recuperável). O convidado recusa.
+  - Responder: aceitar, recusar ou talvez, com ou sem aviso ao organizador.
+  - Recusados: evento cancelado, já terminado, série inteira (só ocorrência) e horário de evento de dia inteiro.
+- Nome ambíguo ou fora do diretório não vira prévia: o erro lista os candidatos, e o bot pergunta.
+- Criar usa `transactionId` igual ao id da prévia, para o Graph não duplicar o evento numa repetição.
+- Log: na proposta, só os nomes dos campos, as datas, a resposta e as contagens (`m365WriteLoggable`). Assunto, local, descrição, mensagem e participantes não entram.
+- Lógica em `supabase/functions/ai-gateway/m365-agenda.ts`, com testes em `m365-agenda.test.ts`.
+
 ### Spikes do Hermes (S1–S3) — 11/11/2026
 
 Executados no Hermes 0.23.0 (2bd378e) da VPS, com um plugin descartável (`prisma_spike`, já removido) e a conta do Iago no `#prisma-ia`.
