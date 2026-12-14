@@ -133,6 +133,14 @@ Cada pessoa liga a própria conta Microsoft 365 da Ambiente (Outlook e Teams), e
 
 **Permissões delegadas**, com consentimento de administrador: `User.Read`, `User.ReadBasic.All`, `Calendars.ReadWrite`, `Mail.Read`, `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` e `offline_access`. Sem `Mail.Send`. Registro e segredos em `docs/DEPLOY.md`, seção 8.
 
+**Leitura no ai-gateway (P54d):**
+- Ferramentas `m365_status`, `m365_list_events`, `m365_get_event`, `m365_free_busy`, `m365_list_mail`, `m365_get_mail`, `m365_get_attachment` e `m365_get_transcript`. Usam o service client e o token do autor da sessão (`accessTokenFor`), sem abrir a sessão por link mágico.
+- Horários sempre em Brasília (`Prefer: outlook.timezone`). Cortes: até 31 dias e 50 eventos na agenda; 14 dias no cálculo de horários livres (dias úteis, das 08h às 18h); 25 e-mails por lista e 60 mil caracteres de corpo; anexo de arquivo até 10 MB; transcrição (VTT) até 2 MB.
+- Pessoas por nome ou e-mail em `/users?$search`, só membros do locatário. Nome ambíguo devolve os candidatos, e o bot pergunta.
+- Transcrição: evento → `joinUrl` → `/me/onlineMeetings?$filter=JoinWebUrl` → a transcrição mais recente. Se a atribuição de falas estiver bloqueada, volta o texto sem os nomes.
+- O `ai_actions_log` guarda só a contagem ou o código do erro, nunca assunto, corpo ou participantes. O limite de 30 chamadas por minuto vale também aqui.
+- Lógica pura em `supabase/functions/ai-gateway/m365.ts`, com testes em `m365.test.ts` (Graph simulado).
+
 ### Spikes do Hermes (S1–S3) — 11/11/2026
 
 Executados no Hermes 0.23.0 (2bd378e) da VPS, com um plugin descartável (`prisma_spike`, já removido) e a conta do Iago no `#prisma-ia`.
