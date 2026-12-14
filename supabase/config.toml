@@ -58,3 +58,8 @@ verify_jwt = false
 # (segredo HERMES_GATEWAY_SECRET). A sessão do usuário é obtida dentro da função; ver docs/ARQUITETURA.md.
 [functions.ai-gateway]
 verify_jwt = false
+
+# P54: chamada pelo site (Minha conta) com o JWT do usuário para ligar a conta Microsoft 365 ao assistente.
+# Segredos M365_* em docs/DEPLOY.md, seção 8.
+[functions.m365-link]
+verify_jwt = true
