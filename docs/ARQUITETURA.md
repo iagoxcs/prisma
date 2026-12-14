@@ -133,17 +133,18 @@ Helpers `security definer` evitam recursão de RLS: `current_user_role()`, `role
 
 **Perfis** (enum `user_role`, renomeado em `20261209120000_perfis_capacidades.sql`): `admin` (Administrador), `diretoria` (Diretoria, antigo `gerente`), `gestor` (Gestor, antigo `lider`), `consultor` e `externo`.
 
-**Tudo é capacidade.** A tabela `role_permissions` (perfil × capacidade, 36 capacidades) decide todo acesso, e o Administrador a edita em Configurações → Perfis e permissões. As policies, as views de indicadores e as funções consultam `role_can(perm)`; sem atalho para nenhum perfil. O front lê a mesma tabela (`useAuth().can`) só para mostrar ou esconder; o banco valida de novo.
+**Tudo é capacidade.** A tabela `role_permissions` (perfil × capacidade, 37 capacidades) decide todo acesso, e o Administrador a edita em Configurações → Perfis e permissões. As policies, as views de indicadores e as funções consultam `role_can(perm)`; sem atalho para nenhum perfil. O front lê a mesma tabela (`useAuth().can`) só para mostrar ou esconder; o banco valida de novo.
 
 - **Gerente do projeto** (`projects.manager_id`) é uma função no projeto, não um perfil: ele tem os poderes de gestão no próprio projeto se o perfil tiver `project.manage_own`. `project.manage_all` dá esses poderes em todos.
 - **Membro** = convidado (`project_members`), gerente do projeto ou perfil com `project.view_all`. As capacidades de tarefas e de acompanhamento valem nos projetos de que a pessoa é membro.
 - **Única trava:** `permissions.manage` do `admin` não pode ser desmarcada (trigger `role_permissions_before_update`). Também continua a regra de ao menos um administrador ativo (`admin_update_profile` e `admin-users`).
-- Padrão de fábrica (catálogo e rótulos em `lib/permissions.ts`), igual ao comportamento anterior ao P47:
+- Padrão de fábrica (catálogo e rótulos em `lib/permissions.ts`), igual ao comportamento anterior ao P47, mais a capacidade de alerta da P51:
 
 | Capacidade | Padrão |
 |---|---|
 | `project.view_all`, `project.manage_all`, `project.delete`, `members.manage`, `task.delete`, `task.moderate`, `clients.delete`, `settings.manage`, `users.manage`, `permissions.manage`, `audit.view` | admin |
 | `project.create`, `clients.manage`, `knowledge.manage` | admin, diretoria |
+| `alerts.contract_expiry` | diretoria |
 | `scope.manage`, `task.edit_any` | admin, gestor |
 | `project.manage_own`, `task.view_all`, `task.create`, `task.share`, `routine.manage`, `comments.internal`, `context.view`, `context.edit`, `updates.view`, `updates.create`, `reports.view`, `reports.create`, `activity.view`, `indicators.view`, `documents.view`, `people.view_all`, `knowledge.view`, `assistant.use`, `clients.view` | todos menos externo |
 | `task.edit_assigned` | todos |
@@ -156,12 +157,13 @@ Onde cada capacidade age no banco:
 - Clientes: `clients_*` (`clients.view`, `clients.manage`, `clients.delete`).
 - Administração: `app_settings_update` (`settings.manage`), `admin_update_profile[_details]` e `admin-users` (`users.manage`), `role_permissions_update` (`permissions.manage`), `activity_log` inteiro, `ai_actions_log` de outros e `ai_usage_daily` (`audit.view`).
 - `notify_comment` só avisa de comentário interno quem tem `comments.internal` (`role_allows`).
+- Alertas de vencimento de contrato (P51): `generate_contract_expiry_notifications` (cron `prisma-contract-expiry`, 08:00) avisa quem tem `alerts.contract_expiry` (`role_allows`), em todos os projetos com prazo final, aos 90, 60, 45 e 30 dias; o e-mail sai pelo `deadline-emails`.
 
 Toda alteração da matriz entra no `activity_log`.
 
 Pontos de atenção:
 - `profiles`: usuários só editam `name`/`job_title` (grant por coluna). Perfil/ativação: `admin_update_profile()`.
-- `notifications`: usuário só altera `read`; criação por triggers (`notify_task_assigned`, `notify_comment`) e, futuramente, `pg_cron`.
+- `notifications`: usuário só altera `read`; criação por triggers (`notify_task_assigned`, `notify_comment`) e pelas funções do `pg_cron` (prazos, tarefas sem prazo, vencimento de contrato).
 - `ai_actions_log`: escrito pela Edge Function com `service_role`; usuário lê só o próprio, quem tem `audit.view` lê tudo.
 - `activity_log`: trigger genérico (`log_activity`) em projects, tasks e project_members; sem policy de escrita.
 - `reports`: imutável (sem UPDATE) e versionado por trigger; portfólio (`project_id is null`) só com `project.view_all`.
@@ -169,6 +171,6 @@ Pontos de atenção:
 
 ## Limitações conhecidas (v1)
 - Policies chamam funções por linha; suficiente para o volume interno esperado. Reavaliar com `explain analyze` se listas grandes ficarem lentas.
-- Menções (`@`) e alertas de prazo (`due_soon`/`overdue`) ainda não geram notificações — Fase 3 (`pg_cron`).
+- Menções (`@`) ainda não geram notificações. Os alertas de prazo (`due_soon`/`overdue`), de tarefas sem prazo e de vencimento de contrato saem pelo `pg_cron`.
 - Sem varredura de malware nos anexos (validação nº 9 em aberto): anexos são sempre servidos como download.
 - Tipos TypeScript estão em `types/domain.ts` à mão até o primeiro `npm run db:types`.

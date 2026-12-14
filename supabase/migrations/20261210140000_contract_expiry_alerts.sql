@@ -10,18 +10,18 @@
 -- avisos para a data nova. Fora: projeto arquivado, concluído, cancelado, sem prazo ou com prazo vencido.
 
 -- ---------------------------------------------------------------------------
--- role_permissions: 37 capacidades (alerts.contract_expiry no grupo Acompanhamento)
+-- role_permissions: 37 capacidades (alerts.contract_expiry no grupo Projetos: vale para todos os projetos)
 -- ---------------------------------------------------------------------------
 alter table public.role_permissions drop constraint role_permissions_permission_check;
 alter table public.role_permissions add constraint role_permissions_permission_check check (permission in (
   -- Projetos
   'project.view_all', 'project.create', 'project.manage_own', 'project.manage_all', 'project.delete', 'members.manage',
+  'alerts.contract_expiry',
   -- Tarefas
   'task.view_all', 'task.create', 'task.edit_assigned', 'task.edit_any', 'task.delete', 'task.share',
   'routine.manage', 'scope.manage', 'comments.internal', 'task.moderate',
   -- Acompanhamento do projeto
   'context.view', 'context.edit', 'updates.view', 'updates.create', 'reports.view', 'reports.create', 'activity.view',
-  'alerts.contract_expiry',
   -- Módulos
   'indicators.view', 'documents.view', 'people.view_all', 'knowledge.view', 'knowledge.manage', 'assistant.use',
   -- Clientes

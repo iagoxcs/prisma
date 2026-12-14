@@ -2,7 +2,7 @@
 // TXT (via modelo de documento) e BPMN (cronograma por escopo).
 import type { BpmnProcess } from "@/lib/files/bpmn";
 import type { Block, DocModel, SheetModel } from "@/lib/files/write";
-import { brDate, brDateFromTs } from "@/lib/format";
+import { brDate, brDateFromTs, taskCode } from "@/lib/format";
 import { CHECKLIST_SEPARATOR, TEMPLATE_HEADERS } from "@/lib/task-csv";
 import { TASK_STATUS_LABEL, type Category, type Person, type Task, type TaskStatus } from "@/types/domain";
 
@@ -23,6 +23,18 @@ interface Ctx {
 }
 
 export const CONCLUDED_HEADER = "Conclusão";
+// P50: o código vem primeiro nas planilhas (número, ordenável) e antes do título nos documentos (#252).
+export const CODE_HEADER = "Código";
+
+// Colunas da exportação em planilha: as do modelo de importação, com "Código" no começo e "Conclusão" depois
+// de "Prazo". A importação localiza as colunas pelo nome e ignora as duas.
+const exportHeaders = () => {
+  const headers: string[] = Object.values(TEMPLATE_HEADERS);
+  headers.splice(headers.indexOf(TEMPLATE_HEADERS.due_date) + 1, 0, CONCLUDED_HEADER);
+  return [CODE_HEADER, ...headers];
+};
+
+const codedTitle = (t: Task) => `${taskCode(t.code)} ${t.title.replace(/\s+/g, " ")}`;
 
 // Só tarefas em Feito têm data de conclusão (o gatilho do banco limpa o campo quando a tarefa é reaberta).
 const concludedOn = (ctx: Ctx, t: Task) => {
@@ -45,12 +57,10 @@ const csvCell = (v: string) => (/[";\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"
 // Separado por ";" e com BOM: abre direto no Excel pt-BR e pode ser reimportado.
 export function tasksToCsv(ctx: Ctx): string {
   const { cat, who } = lookups(ctx);
-  // "Conclusão" entra depois de "Prazo"; a importação localiza as colunas pelo nome e ignora esta.
-  const headers = Object.values(TEMPLATE_HEADERS);
-  headers.splice(headers.indexOf(TEMPLATE_HEADERS.due_date) + 1, 0, CONCLUDED_HEADER);
-  const header = headers.map(csvCell).join(";");
+  const header = exportHeaders().map(csvCell).join(";");
   const lines = sorted(ctx.tasks).map((t) =>
     [
+      String(t.code),
       t.title,
       t.description ?? "",
       TASK_STATUS_LABEL[t.status],
@@ -76,7 +86,7 @@ export function tasksToMarkdown(ctx: Ctx, title: string): string {
     if (group.length === 0) continue;
     out.push("", `## ${TASK_STATUS_LABEL[status]} (${group.length})`);
     for (const t of group) {
-      out.push("", `### ${t.title.replace(/\s+/g, " ")}`, "");
+      out.push("", `### ${codedTitle(t)}`, "");
       const meta: [string, string | undefined][] = [
         ["Escopo", t.category_id ? cat.get(t.category_id) : undefined],
         ["Responsável", t.assignee_id ? who.get(t.assignee_id) : undefined],
@@ -103,7 +113,7 @@ export function tasksToDoc(ctx: Ctx, title: string, subtitle?: string): DocModel
     if (group.length === 0) continue;
     blocks.push({ t: "h", level: 1, text: `${TASK_STATUS_LABEL[status]} (${group.length})` });
     for (const t of group) {
-      blocks.push({ t: "h", level: 2, text: t.title.replace(/\s+/g, " ") });
+      blocks.push({ t: "h", level: 2, text: codedTitle(t) });
       const meta: [string, string | undefined][] = [
         ["Escopo", t.category_id ? cat.get(t.category_id) : undefined],
         ["Responsável", t.assignee_id ? who.get(t.assignee_id) : undefined],
@@ -127,11 +137,11 @@ const isoToUtcDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 // Planilha: mesmas colunas do CSV, com datas como data (filtráveis no Excel) e checklist com [x]/[ ].
 export function tasksToSheet(ctx: Ctx): SheetModel {
   const { cat, who } = lookups(ctx);
-  const columns = Object.values(TEMPLATE_HEADERS);
-  columns.splice(columns.indexOf(TEMPLATE_HEADERS.due_date) + 1, 0, CONCLUDED_HEADER);
+  const columns = exportHeaders();
   const rows = sorted(ctx.tasks).map((t) => {
     const concluded = t.status === "done" ? ctx.concluded.get(t.id) : undefined;
     return [
+      t.code,
       t.title,
       t.description ?? "",
       TASK_STATUS_LABEL[t.status],
@@ -173,7 +183,7 @@ export function tasksToBpmn(ctx: Ctx, title: string): BpmnProcess {
     for (const t of ordered) {
       const id = `t_${t.id.replace(/-/g, "")}`;
       const when = t.due_date ? ` (até ${brDate(t.due_date)})` : "";
-      elementos.push({ id, tipo: "tarefa", nome: `${t.title.replace(/\s+/g, " ").slice(0, 120)}${when}`, raia: lane });
+      elementos.push({ id, tipo: "tarefa", nome: `${codedTitle(t).slice(0, 120)}${when}`, raia: lane });
       fluxos.push({ de: prev, para: id });
       prev = id;
     }

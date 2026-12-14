@@ -17,6 +17,7 @@ const TYPE_LABEL: Record<AppNotification["type"], string> = {
   comment: "Comentário",
   mention: "Menção",
   missing_due_date: "Tarefas sem prazo",
+  contract_expiry: "Vencimento de contrato",
 };
 
 export default function NotificacoesPage() {

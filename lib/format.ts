@@ -19,6 +19,15 @@ export function dateTime(iso: string) {
   return new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
 }
 
+// Código da tarefa (P50): 252 → "#252"
+export const taskCode = (code: number) => `#${code}`;
+
+// Texto digitado → código da tarefa, quando é só um número com ou sem "#": "#252", "252", "# 252" → 252.
+export function parseTaskCode(text: string): number | null {
+  const m = /^#?\s*(\d{1,12})$/.exec(text.trim());
+  return m ? Number(m[1]) : null;
+}
+
 // Iniciais para avatar: "Ana Paula Souza" → "AS"
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/);

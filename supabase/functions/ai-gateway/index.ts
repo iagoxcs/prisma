@@ -18,6 +18,8 @@
 // tarefas no período (criadas, concluídas), as atrasadas e as abertas sem responsável ou sem prazo. Só leitura.
 // P38 (context.ts): get_context_entry lê um registro de Contexto inteiro, em páginas, e list_context_entries lista
 // os registros de um projeto sem o corpo; search_context avisa quando o trecho veio cortado.
+// P50 (code.ts): tarefas trazem o código sequencial (code, exibido como #252); get_task aceita o código no lugar
+// do id; as prévias citam "#252 “Título”" e a confirmação de criação devolve o código da tarefa nova.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
 import { ARCHIVED_MSG, isArchivedError, isArchivedRow } from "./archive.ts";
@@ -26,6 +28,7 @@ import { matchPeople } from "./people.ts";
 import { groupMovement, type MovementProject, type MovementRow, periodBounds } from "./movement.ts";
 import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
 import { aggregateUsage, parseRange, parseUsageRows, todayBrt, type UsageRow, UsageError, type UsageSource } from "./usage.ts";
+import { codedRef, parseTaskCode } from "./code.ts";
 
 const RATE_LIMIT_PER_MIN = 30; // DV7
 const PROPOSE_LIMIT_PER_MIN = 10; // DV7: escrita
@@ -102,6 +105,15 @@ function uuidArg(args: Args, name: string, required: boolean): string | undefine
   return v;
 }
 
+// P50: código da tarefa (252, "252" ou "#252"). Ausente → undefined; presente e inválido → recusa.
+function codeArg(args: Args): number | undefined {
+  const v = args.code;
+  if (v === undefined || v === null || v === "") return undefined;
+  const code = parseTaskCode(v);
+  if (code === null) throw new GatewayError(400, "invalid_args", "code inválido (use o número da tarefa, ex.: #252).");
+  return code;
+}
+
 function queryArg(args: Args): string {
   const q = str(args, "query", true)!;
   if (q.length > 200) throw new GatewayError(400, "invalid_args", "A busca deve ter até 200 caracteres.");
@@ -152,7 +164,7 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
       const projectId = uuidArg(args, "project_id", true)!;
       const { data, error } = await db
         .from("tasks")
-        .select("id, title, status, assignee_id, client_owner, due_date")
+        .select("id, code, title, status, assignee_id, client_owner, due_date")
         .eq("project_id", projectId)
         .order("position")
         .limit(200);
@@ -161,12 +173,16 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
       return withAssigneeNames(rows, await peopleNames(db, rows.map((t) => t.assignee_id as string | null)));
     }
     case "get_task": {
-      const taskId = uuidArg(args, "task_id", true)!;
-      const { data, error } = await db
+      // Pelo id ou pelo código (P50); com os dois, vale o código. Sempre com a sessão do usuário (RLS).
+      const code = codeArg(args);
+      if (code === undefined && (args.task_id === undefined || args.task_id === null || args.task_id === "")) {
+        throw new GatewayError(400, "invalid_args", "Informe task_id ou code (ex.: #252).");
+      }
+      const taskId = code === undefined ? uuidArg(args, "task_id", true)! : undefined;
+      const query = db
         .from("tasks")
-        .select(`id, project_id, title, description, status, assignee_id, client_owner, start_date, due_date, concluded_at, ${PROJECT_EMBED}`)
-        .eq("id", taskId)
-        .maybeSingle();
+        .select(`id, code, project_id, title, description, status, assignee_id, client_owner, start_date, due_date, concluded_at, ${PROJECT_EMBED}`);
+      const { data, error } = await (code === undefined ? query.eq("id", taskId!) : query.eq("code", code)).maybeSingle();
       if (error) throw error;
       if (!data) return null;
       const { projects, ...task } = data;
@@ -462,12 +478,17 @@ async function projectName(db: SupabaseClient, id: string): Promise<string> {
   return projectLabel(data.name as string, embeddedName(data.clients));
 }
 
-async function taskRef(db: SupabaseClient, id: string): Promise<{ title: string; project_id: string; project: string }> {
-  const { data, error } = await db.from("tasks").select("title, project_id, projects(name, archived_at, clients(name))").eq("id", id).maybeSingle();
+async function taskRef(db: SupabaseClient, id: string): Promise<{ title: string; code: number | null; project_id: string; project: string }> {
+  const { data, error } = await db.from("tasks").select("code, title, project_id, projects(name, archived_at, clients(name))").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) throw notFound();
   if (isArchivedRow(data.projects)) throw archived(); // E6: recusa já na prévia
-  return { title: data.title as string, project_id: data.project_id as string, project: labelFromEmbed(data.projects) ?? "?" };
+  return {
+    title: data.title as string,
+    code: (data.code as number | null) ?? null,
+    project_id: data.project_id as string,
+    project: labelFromEmbed(data.projects) ?? "?",
+  };
 }
 
 async function personName(db: SupabaseClient, id: string): Promise<string> {
@@ -546,14 +567,14 @@ async function describeOne(db: SupabaseClient, action: Action, p: Params): Promi
       const t = await taskRef(db, p.task_id!);
       return {
         project_id: t.project_id,
-        summary: lines(`Alterar a tarefa ${quote(t.title)} do projeto ${t.project}`, await fields(t.project_id)),
+        summary: lines(`Alterar a tarefa ${codedRef(t.code, quote(t.title))} do projeto ${t.project}`, await fields(t.project_id)),
       };
     }
     case "add_comment": {
       const t = await taskRef(db, p.task_id!);
       return {
         project_id: t.project_id,
-        summary: lines(`Comentar (interno) na tarefa ${quote(t.title)} do projeto ${t.project}`, [`• Texto: ${quote(p.body!, 600)}`]),
+        summary: lines(`Comentar (interno) na tarefa ${codedRef(t.code, quote(t.title))} do projeto ${t.project}`, [`• Texto: ${quote(p.body!, 600)}`]),
       };
     }
     case "add_context_entry": {
@@ -572,7 +593,7 @@ async function describeOne(db: SupabaseClient, action: Action, p: Params): Promi
       const mb = (Number(p.size_bytes) / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
       return {
         project_id: t.project_id,
-        summary: lines(`Anexar um arquivo à tarefa ${quote(t.title)} do projeto ${t.project}`, [
+        summary: lines(`Anexar um arquivo à tarefa ${codedRef(t.code, quote(t.title))} do projeto ${t.project}`, [
           `• Arquivo: ${p.file_name}`,
           `• Tamanho: ${mb} MB`,
         ]),
@@ -642,7 +663,7 @@ function writeError(error: { code?: string; message?: string }): GatewayError | 
 
 // Lote: um único insert (atômico). Se a RLS ou uma constraint recusar uma linha, nenhuma tarefa é criada.
 // defaultToNull: false faz o campo ausente num item usar o default da coluna (ex.: status = todo).
-async function executeBatch(db: SupabaseClient, userId: string, b: BatchParams): Promise<string[]> {
+async function executeBatch(db: SupabaseClient, userId: string, b: BatchParams): Promise<{ ids: string[]; codes: number[] }> {
   const fail = (error: { code?: string; message?: string }) => {
     throw writeError(error) ?? error;
   };
@@ -652,13 +673,14 @@ async function executeBatch(db: SupabaseClient, userId: string, b: BatchParams):
   if (posErr) fail(posErr);
   const base = last?.position ?? 0;
   const rows = b.tasks.map((t, i) => ({ ...t, project_id: b.project_id, position: base + i + 1, created_by: userId }));
-  const { data, error } = await db.from("tasks").insert(rows, { defaultToNull: false }).select("id");
+  const { data, error } = await db.from("tasks").insert(rows, { defaultToNull: false }).select("id, code");
   if (error) fail(error);
   if (data?.length !== rows.length) throw new GatewayError(403, "forbidden", "Você não tem permissão para criar estas tarefas.");
-  return data.map((r) => r.id as string);
+  return { ids: data.map((r) => r.id as string), codes: data.map((r) => r.code as number) };
 }
 
-async function execute(db: SupabaseClient, userId: string, action: Action, p: Params, file?: Uint8Array): Promise<string> {
+// id do registro gravado; em create_task e update_task, também o código da tarefa (P50).
+async function execute(db: SupabaseClient, userId: string, action: Action, p: Params, file?: Uint8Array): Promise<{ id: string; code?: number }> {
   const fail = (error: { code?: string; message?: string }) => {
     throw writeError(error) ?? error;
   };
@@ -672,17 +694,17 @@ async function execute(db: SupabaseClient, userId: string, action: Action, p: Pa
       const { data, error } = await db
         .from("tasks")
         .insert({ ...rest, project_id, position: (last?.position ?? 0) + 1, created_by: userId })
-        .select("id")
+        .select("id, code")
         .single();
       if (error) fail(error);
-      return data!.id;
+      return { id: data!.id, code: data!.code };
     }
     case "update_task": {
       const { task_id, ...changes } = p;
-      const { data, error } = await db.from("tasks").update(changes).eq("id", task_id!).select("id");
+      const { data, error } = await db.from("tasks").update(changes).eq("id", task_id!).select("id, code");
       if (error) fail(error);
       if (!data?.length) throw new GatewayError(403, "forbidden", "Você não tem permissão para alterar esta tarefa.");
-      return data[0].id;
+      return { id: data[0].id, code: data[0].code };
     }
     case "add_comment": {
       const { data, error } = await db
@@ -691,7 +713,7 @@ async function execute(db: SupabaseClient, userId: string, action: Action, p: Pa
         .select("id")
         .single();
       if (error) fail(error);
-      return data!.id;
+      return { id: data!.id };
     }
     case "add_context_entry": {
       const { data, error } = await db
@@ -700,7 +722,7 @@ async function execute(db: SupabaseClient, userId: string, action: Action, p: Pa
         .select("id")
         .single();
       if (error) fail(error);
-      return data!.id;
+      return { id: data!.id };
     }
     case "attach_file": {
       // Mesmo caminho e regras do upload pelo site (task-panel): bucket privado, policies de storage e RLS.
@@ -725,7 +747,7 @@ async function execute(db: SupabaseClient, userId: string, action: Action, p: Pa
         await db.storage.from(ATTACH_BUCKET).remove([path]); // não deixa arquivo órfão
         fail(error);
       }
-      return data!.id;
+      return { id: data!.id };
     }
     case "create_personal_task": {
       // Vai para o fim da coluna, como no site (Minhas Tarefas). A RLS limita a leitura às tarefas do autor.
@@ -740,7 +762,7 @@ async function execute(db: SupabaseClient, userId: string, action: Action, p: Pa
         .select("id")
         .single();
       if (error) fail(error);
-      return data!.id;
+      return { id: data!.id };
     }
     case "create_tasks":
       throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
@@ -1407,7 +1429,7 @@ Deno.serve(async (req) => {
 
     try {
       if (input.action === "create_tasks") {
-        const ids = await executeBatch(await openSession(), userId!, input.params as BatchParams);
+        const { ids, codes } = await executeBatch(await openSession(), userId!, input.params as BatchParams);
         // Uma linha de log por tarefa criada. Elas contam no limite por minuto (RATE_LIMIT_PER_MIN): depois de
         // um lote grande, o usuário espera cerca de um minuto para a próxima chamada.
         const { error: logErr } = await service.from("ai_actions_log").insert(ids.map((id, index) => ({
@@ -1422,13 +1444,17 @@ Deno.serve(async (req) => {
           external_ref: null,
         })));
         if (logErr) console.error(`ai_actions_log: falha ao gravar o lote (${logErr.code ?? "sem código"})`);
-        return json({ ok: true, tool, data: { pending_id: pendingId, action: input.action, ids, summary: input.summary } });
+        return json({ ok: true, tool, data: { pending_id: pendingId, action: input.action, ids, codes, summary: input.summary } });
       }
       const params = input.params as Params;
       const file = input.action === "attach_file" ? await attachmentBytes(args, params) : undefined;
-      const entityId = await execute(await openSession(), userId!, input.action, params, file);
+      const { id: entityId, code: taskCodeNumber } = await execute(await openSession(), userId!, input.action, params, file);
       await audit("executed", { pending_id: pendingId, entity_id: entityId });
-      return json({ ok: true, tool, data: { pending_id: pendingId, action: input.action, id: entityId, summary: input.summary } });
+      return json({
+        ok: true,
+        tool,
+        data: { pending_id: pendingId, action: input.action, id: entityId, ...(taskCodeNumber ? { code: taskCodeNumber } : {}), summary: input.summary },
+      });
     } catch (e) {
       // A execução falhou: a ação não fica como confirmada.
       await service.from("ai_pending_actions").update({ status: "cancelled", committed_at: null }).eq("id", pendingId);

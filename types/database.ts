@@ -494,6 +494,56 @@ export type Database = {
           },
         ]
       }
+      m365_connections: {
+        Row: {
+          access_expires_at: string | null
+          access_token_enc: string | null
+          display_name: string
+          email: string
+          linked_at: string
+          last_used_at: string | null
+          ms_user_id: string
+          refresh_token_enc: string
+          scopes: string
+          tenant_id: string
+          user_id: string
+        }
+        Insert: {
+          access_expires_at?: string | null
+          access_token_enc?: string | null
+          display_name?: string
+          email: string
+          linked_at?: string
+          last_used_at?: string | null
+          ms_user_id: string
+          refresh_token_enc: string
+          scopes?: string
+          tenant_id: string
+          user_id: string
+        }
+        Update: {
+          access_expires_at?: string | null
+          access_token_enc?: string | null
+          display_name?: string
+          email?: string
+          linked_at?: string
+          last_used_at?: string | null
+          ms_user_id?: string
+          refresh_token_enc?: string
+          scopes?: string
+          tenant_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "m365_connections_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notifications: {
         Row: {
           created_at: string

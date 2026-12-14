@@ -43,7 +43,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "escopos", label: "Escopos" },
 ];
 const DEFAULT_TAB: Tab = "quadro";
-const TASK_COLS = "id, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position, routine_id, concluded_at";
+const TASK_COLS = "id, code, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position, routine_id, concluded_at";
 
 // Abas que dependem de capacidade (as demais aparecem para todo membro). Rotinas: a leitura pede task.view_all.
 const TAB_PERMS: Partial<Record<Tab, Permission[]>> = {
