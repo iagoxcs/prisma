@@ -106,6 +106,33 @@ Edge Function `supabase/functions/ai-gateway`, chamada só pelo plugin do Hermes
 - Importação: contexto do projeto e conteúdo de metodologia aceitam PDF, Word, HTML, Excel e BPMN (viram texto); tarefas e fases de modelo aceitam XLSX além de CSV.
 - Exportação de tarefas: XLSX, CSV, DOCX, PDF, MD, HTML, TXT e BPMN (cronograma com uma raia por escopo).
 
+### Microsoft 365 no assistente (P54, 14/12/2026)
+
+Cada pessoa liga a própria conta Microsoft 365 da Ambiente (Outlook e Teams), e o bot passa a ler a agenda e os e-mails dela e a mudar a agenda com prévia. Decisões de Iago:
+- **Plugin e ai-gateway, não um servidor MCP:** um MCP roda em outro processo e não recebe o autor da sessão (S1). O plugin injeta o `discord_user_id`, e o gateway usa o token dessa pessoa.
+- **Contas:** só da Ambiente. O app no Entra ID é de um único locatário, e convidados (Guest) são recusados.
+- **Onde e o quê:** só na DM; e-mail só leitura; Teams com reuniões na agenda e a transcrição virando ata no Contexto.
+- **Capacidade:** vincular exige `assistant.use`, a mesma do bot.
+
+**Vínculo (Edge Function `m365-link`, chamada pelo site com o JWT):**
+1. Em Minha conta, *Conectar* chama `start`. A função devolve a URL de autorização da Microsoft, com PKCE S256, `prompt=select_account` e `login_hint`.
+   - O `state` é um AES-GCM com o id de quem iniciou, o `code_verifier` e a validade de 10 minutos. Nada é gravado antes do retorno.
+2. A Microsoft volta para `/conta/microsoft/?code=&state=`, e a página chama `finish` com o JWT.
+   - A função abre o state e exige que ele seja do mesmo usuário do JWT. Isso fecha o CSRF de vínculo: alguém iniciar o fluxo e a vítima completá-lo.
+   - Depois troca o code (com o segredo do cliente e o verifier), confere o `tid` do id_token contra `M365_TENANT_ID`, lê `/me` e recusa `userType` Guest.
+3. A conexão é gravada em `public.m365_connections`, uma por perfil.
+   - Uma conta Microsoft liga a um só perfil (unique `tenant_id, ms_user_id`).
+   - A pessoa vê só a própria linha, sem os tokens (grant por coluna), e a apaga para desconectar. Só o `service_role` grava.
+
+**Tokens:**
+- Refresh e access token cifrados com AES-256-GCM. A chave de cada uso sai da `M365_TOKEN_KEY` por HKDF, e o id do usuário entra como dado associado: um cifrado copiado para a linha de outra pessoa não abre.
+- O access token fica guardado até faltar 2 minutos para vencer; aí o refresh token renova o par, e o refresh rotacionado é regravado.
+- `invalid_grant` (90 dias sem uso, senha trocada ou consentimento revogado) vira `m365_reauth`, com o link para reconectar.
+- Os tokens nunca saem do Supabase: o plugin, o LLM e o log não os veem.
+- Código compartilhado em `supabase/functions/_shared/m365.ts` (cifra, OAuth, renovação e `graph()` com os erros traduzidos), com testes em `m365.test.ts` (`deno test`).
+
+**Permissões delegadas**, com consentimento de administrador: `User.Read`, `User.ReadBasic.All`, `Calendars.ReadWrite`, `Mail.Read`, `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` e `offline_access`. Sem `Mail.Send`. Registro e segredos em `docs/DEPLOY.md`, seção 8.
+
 ### Spikes do Hermes (S1–S3) — 11/11/2026
 
 Executados no Hermes 0.23.0 (2bd378e) da VPS, com um plugin descartável (`prisma_spike`, já removido) e a conta do Iago no `#prisma-ia`.
