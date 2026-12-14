@@ -199,6 +199,56 @@ Depois, `npm run dev`.
 
 **Fluxo:** branch de trabalho → merge em `homolog` (deploy automático na hml) → teste → PR da branch de trabalho para `main` (deploy em produção).
 
+## 8. Microsoft 365 no assistente (P54)
+
+Cada pessoa liga a própria conta Microsoft 365 em **Minha conta**, e o bot passa a ler a agenda e os e-mails dela e a mudar a agenda com prévia, só na DM. O vínculo usa a Edge Function `m365-link` e o OAuth 2.0 da Microsoft com PKCE. Os tokens ficam cifrados em `public.m365_connections`. Arquitetura em `docs/ARQUITETURA.md`, seção "Microsoft 365 no assistente (P54)".
+
+**a) Registro do app no Microsoft Entra ID** (feito uma vez por um administrador do Microsoft 365, em entra.microsoft.com → *Identidade* → *Aplicativos* → *Registros de aplicativo* → *Novo registro*):
+
+| Campo | Valor |
+|---|---|
+| Nome | `Prisma – assistente` |
+| Tipos de conta | *Somente contas neste diretório organizacional* (um locatário) |
+| URI de redirecionamento | Plataforma **Web**: `https://prisma.ambienteconsulta.com.br/conta/microsoft/` |
+
+Depois, em *Autenticação*, acrescente mais uma URI Web, `http://localhost:3000/conta/microsoft/`, para os testes com o front local (homologação).
+
+**b) Permissões** (*Permissões de API* → *Adicionar* → *Microsoft Graph* → *Permissões delegadas*):
+
+| Permissão | Para quê |
+|---|---|
+| `openid`, `profile`, `email`, `offline_access` | Login e acesso contínuo (refresh token) |
+| `User.Read` | Conta de quem conecta |
+| `User.ReadBasic.All` | Achar colegas pelo nome (participantes e horários livres) |
+| `Calendars.ReadWrite` | Ler a agenda e criar, alterar, cancelar e responder eventos (sempre com prévia e ✅) |
+| `Mail.Read` | Ler e-mails e anexos (sem enviar, mover ou apagar) |
+| `OnlineMeetings.Read` | Achar a reunião do Teams a partir do evento |
+| `OnlineMeetingTranscript.Read.All` | Ler a transcrição da reunião do Teams (exige consentimento de administrador) |
+
+Clique em **Conceder consentimento do administrador para Ambiente Consultoria**. Sem isso, a conexão para na tela "Aprovação do administrador necessária".
+
+**c) Segredo do cliente** (*Certificados e segredos* → *Novo segredo do cliente*, validade de 24 meses): copie o **valor** na hora, porque ele não aparece de novo. Ponha um lembrete para trocar antes de vencer. Com o segredo vencido, a conexão e o bot respondem "o app do Prisma no Microsoft Entra está com o segredo vencido ou errado".
+
+**d) Teams:** para a transcrição virar ata, a política de reuniões precisa permitir a transcrição, e o locatário não pode bloquear o acesso do Graph às transcrições. Com o bloqueio, o bot avisa "O acesso às transcrições do Teams pelo Microsoft Graph está desligado no locatário".
+
+**e) Segredos das Edge Functions**, gravados por Iago. Em produção, `M365_REDIRECT_URI` é o endereço do site; na hml, o do front local:
+
+| Segredo | Valor |
+|---|---|
+| `M365_TENANT_ID` | *ID do diretório (locatário)*, na Visão geral do app (GUID) |
+| `M365_CLIENT_ID` | *ID do aplicativo (cliente)* (GUID) |
+| `M365_CLIENT_SECRET` | Valor do segredo do item c |
+| `M365_REDIRECT_URI` | `https://prisma.ambienteconsulta.com.br/conta/microsoft/` (hml: `http://localhost:3000/conta/microsoft/`) |
+| `M365_TOKEN_KEY` | 32 bytes aleatórios em base64, um por ambiente |
+
+Para gerar a chave: `python -c "import secrets, base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"`. Grave os segredos pelo painel (*Edge Functions* → *Secrets*) ou pela CLI:
+```bash
+npx supabase secrets set --project-ref <ref> M365_TENANT_ID=<guid> M365_CLIENT_ID=<guid> M365_CLIENT_SECRET=<valor> M365_REDIRECT_URI=<url> M365_TOKEN_KEY=<base64>
+```
+**Não troque `M365_TOKEN_KEY` depois do uso:** os tokens guardados deixam de abrir, e cada pessoa precisa conectar de novo. Sem os cinco segredos, a função responde "A integração com o Microsoft 365 ainda não foi configurada".
+
+**f) Conferência:** em Minha conta → Microsoft 365 → *Conectar*, entre com a conta da Ambiente e aceite. A tela volta com "Conta Microsoft conectada" e o e-mail. *Desconectar* apaga os tokens do Prisma; para tirar também a permissão do lado da Microsoft, a pessoa remove o app "Prisma – assistente" em myapps.microsoft.com.
+
 ---
 
 ## Anexo: Netlify (descontinuado)
