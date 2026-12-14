@@ -20,6 +20,9 @@
 // os registros de um projeto sem o corpo; search_context avisa quando o trecho veio cortado.
 // P50 (code.ts): tarefas trazem o código sequencial (code, exibido como #252); get_task aceita o código no lugar
 // do id; as prévias citam "#252 “Título”" e a confirmação de criação devolve o código da tarefa nova.
+// P54d (m365.ts): agenda, e-mails, anexos e transcrições do Teams da própria pessoa, com o token dela no Microsoft
+// Graph (conexão em m365_connections, cifrada; ver _shared/m365.ts). Só leitura e sem sessão do Prisma: o token
+// é da pessoa resolvida pelo discord_user_id, e o plugin só oferece estas ferramentas na DM.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
 import { ARCHIVED_MSG, isArchivedError, isArchivedRow } from "./archive.ts";
@@ -29,6 +32,8 @@ import { groupMovement, type MovementProject, type MovementRow, periodBounds } f
 import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
 import { aggregateUsage, parseRange, parseUsageRows, todayBrt, type UsageRow, UsageError, type UsageSource } from "./usage.ts";
 import { codedRef, parseTaskCode } from "./code.ts";
+import { accessTokenFor, M365Error, m365Config } from "../_shared/m365.ts";
+import { M365_TOOLS, M365ArgError, m365Loggable, type M365Tool, runM365Read } from "./m365.ts";
 
 const RATE_LIMIT_PER_MIN = 30; // DV7
 const PROPOSE_LIMIT_PER_MIN = 10; // DV7: escrita
@@ -1214,6 +1219,29 @@ async function handleUsage(requestId: string, args: Args): Promise<Response> {
   }
 }
 
+// P54d: m365_status lê só a linha da conexão (sem os tokens); as demais pegam o token da pessoa (renovado quando
+// vence) e vão ao Graph. Sem conexão: m365_not_linked, com o caminho para conectar em Minha conta.
+async function m365Read(service: SupabaseClient, userId: string, tool: M365Tool, args: Args): Promise<Record<string, unknown>> {
+  if (tool === "m365_status") {
+    const { data, error } = await service
+      .from("m365_connections")
+      .select("email, display_name, linked_at, last_used_at")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) throw new Error("falha ao ler m365_connections");
+    if (!data) {
+      return {
+        linked: false,
+        how_to_link: "Conecte em Minha conta, no site do Prisma: https://prisma.ambienteconsulta.com.br/conta/ (bloco Microsoft 365).",
+      };
+    }
+    return { linked: true, ...data };
+  }
+  const cfg = m365Config();
+  const { token, email } = await accessTokenFor(service, cfg, userId);
+  return await runM365Read(tool, token, email, args);
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ code: "method_not_allowed", error: "Método não permitido." }, 405);
 
@@ -1273,7 +1301,7 @@ Deno.serve(async (req) => {
       status,
       tool: auditTool,
       user_id: userId,
-      input: { args: loggable(args) },
+      input: { args: (M365_TOOLS as readonly string[]).includes(tool) ? m365Loggable(args) : loggable(args) },
       result,
       request_id: requestId,
       project_id: projectArg,
@@ -1282,7 +1310,10 @@ Deno.serve(async (req) => {
     if (error) console.error(`ai_actions_log: falha ao gravar (${error.code ?? "sem código"})`);
   };
 
-  if (!(TOOLS as readonly string[]).includes(tool) && !(WRITE_TOOLS as readonly string[]).includes(tool)) {
+  if (
+    !(TOOLS as readonly string[]).includes(tool) && !(WRITE_TOOLS as readonly string[]).includes(tool) &&
+    !(M365_TOOLS as readonly string[]).includes(tool)
+  ) {
     await audit("denied", { code: "tool_not_allowed" });
     return json({ code: "tool_not_allowed", error: "Ferramenta não permitida." }, 400);
   }
@@ -1513,6 +1544,12 @@ Deno.serve(async (req) => {
     }
     if (tool === "propose") return await propose();
     if (tool === "commit") return await commit();
+    if ((M365_TOOLS as readonly string[]).includes(tool)) {
+      const data = await m365Read(service, userId!, tool as M365Tool, args);
+      const n = typeof data.count === "number" ? data.count : 1;
+      await audit("executed", { count: n });
+      return json({ ok: true, tool, count: n, data });
+    }
     const data = await runTool(await openSession(), tool as Tool, args);
     const n = Array.isArray(data) ? data.length : data ? 1 : 0;
     await audit("executed", { count: n });
@@ -1520,6 +1557,14 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof GatewayError) {
       await audit("denied", { code: e.code });
+      return json({ code: e.code, error: e.message }, e.status);
+    }
+    if (e instanceof M365ArgError) {
+      await audit("denied", { code: "invalid_args" });
+      return json({ code: "invalid_args", error: e.message }, 400);
+    }
+    if (e instanceof M365Error) {
+      await audit(e.status >= 500 ? "error" : "denied", { code: e.code });
       return json({ code: e.code, error: e.message }, e.status);
     }
     console.error(`ai-gateway: ${auditTool} falhou (${e instanceof Error ? e.message : "erro"})`);
