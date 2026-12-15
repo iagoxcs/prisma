@@ -250,6 +250,13 @@ Links externos abrem com `target="_blank"` e `rel="noopener noreferrer"`.
 | Não recebi o convite. O que faço? | Confira a caixa de spam e peça o reenvio ao administrador. |
 | O cliente consegue ver todo o projeto? | Não. O convidado externo vê e atualiza apenas as tarefas atribuídas ou compartilhadas com ele. |
 | O assistente não respondeu no canal. Por quê? | No canal, ele só responde quando é mencionado: escreva @prisma na mensagem. Pedidos em áudio só são transcritos na mensagem direta. |
+| O que posso pedir ao assistente sobre os projetos? | Lista de exemplos de pedido: tarefas atrasadas e status pelo código, criar tarefa, tarefas em lote a partir de ata ou planilha, Minhas Tarefas, resumo do canal com @prisma, transcrição no Contexto, leitura de PDF e relatório .docx no papel timbrado. |
+| O que o assistente faz com o Microsoft 365? | Só na mensagem direta, com a conta conectada. Lista: agenda (compromissos e horários livres), reuniões (criar com Teams, alterar, cancelar, responder), e-mail (listar, ler, resumir, baixar anexo) e transcrição de reunião do Teams. |
+| Como conecto minha conta Microsoft? | Minha conta → Microsoft 365 (Outlook e Teams) → Conectar conta Microsoft, com o e-mail @ambienteconsulta.com.br; só contas da Ambiente; o Prisma não vê a senha; Desconectar no mesmo bloco. |
+| O assistente pode enviar e-mails ou mudar minha agenda sozinho? | Não: e-mail só leitura; agenda com prévia e aceite. |
+| O que posso pedir sobre agenda, e-mail e Teams? | Lista de exemplos de pedido na mensagem direta. |
+
+Desde a P55 (15/12/2026), uma pergunta pode trazer uma lista abaixo da resposta (`items` em `FaqItem`), com as funções ou os exemplos de pedido. O texto exato fica em `lib/landing/content.ts`.
 
 **Contato:** Iago Oliveira · `iago@ambienteconsulta.com.br` · botão "Solicitar acesso" (`mailto:` com assunto "Prisma - solicitação de acesso"). O e-mail também aparece como texto.
 
