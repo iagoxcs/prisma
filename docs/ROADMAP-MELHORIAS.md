@@ -142,6 +142,7 @@ F1 Saúde do projeto · F4 Encerramento com lições aprendidas · F6 Briefing s
 |---|---|
 | P40 | O que o assistente pode divulgar (modelos e limites sim; custo e infraestrutura?) e se a linha de identidade "Hermes Agent, built by Nous Research" do SOUL.md continua |
 | P41 | "Aprovações" quer dizer as melhorias do P20, as prévias confirmadas com ✅ ou as decisões dos projetos? Registro sem schema (opção 1) ou com tabela própria (opção 2)? |
+
 ## 5. Protocolo de execução
 
 1. **Próximo item:** o primeiro da coluna Ordem com status ⬜ ou 🟡, cujas dependências estão ✅ e sem decisão pendente. Item ⛔ só avança com a decisão registrada na seção 4 e movida para a seção 3.
