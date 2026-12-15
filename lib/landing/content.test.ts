@@ -6,11 +6,13 @@ import * as content from "@/lib/landing/content";
 import {
   discordGuide,
   discordVideos,
+  faq,
   posterSrc,
   navItems,
   prismaVideos,
   sections,
   videoSrc,
+  type FaqItem,
 } from "@/lib/landing/content";
 
 const PUBLIC_DIR = join(process.cwd(), "public");
@@ -91,5 +93,31 @@ describe("conteúdo", () => {
 
   it('sem credenciais nem itens removidos ("senha:", "password", "redmine", "organograma")', () => {
     for (const term of ["senha:", "password", "redmine", "organograma"]) expect(text).not.toContain(term);
+  });
+});
+
+describe("dúvidas frequentes", () => {
+  const items: readonly FaqItem[] = faq.items;
+
+  it("perguntas únicas e listas sem item vazio ou repetido (são as chaves do React)", () => {
+    const questions = items.map((f) => f.question);
+    expect(new Set(questions).size).toBe(questions.length);
+    for (const f of items) {
+      if (!f.items) continue;
+      expect(f.items.length, f.question).toBeGreaterThan(0);
+      expect(new Set(f.items).size, f.question).toBe(f.items.length);
+      for (const item of f.items) expect(item.trim(), f.question).not.toBe("");
+    }
+  });
+
+  it("cobre o Microsoft 365 e os exemplos de pedido ao assistente (P55)", () => {
+    const questions = items.map((f) => f.question).join("\n");
+    expect(questions).toContain("Microsoft 365");
+    expect(questions).toContain("Como conecto minha conta Microsoft?");
+    expect(questions).toContain("O que posso pedir ao assistente sobre os projetos?");
+  });
+
+  it("sem emoji (identidade visual)", () => {
+    for (const s of collectStrings(faq)) expect(s).not.toMatch(/\p{Extended_Pictographic}/u);
   });
 });

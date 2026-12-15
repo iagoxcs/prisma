@@ -27,6 +27,7 @@ import {
   prismaVideos,
   sections,
   watchLabel,
+  type FaqItem,
   type LandingIcon,
   type SectionHead,
 } from "@/lib/landing/content";
@@ -208,7 +209,7 @@ export function SupportSection() {
         <article className={cn(CARD, "space-y-2 p-5")}>
           <h3>{faq.title}</h3>
           <div className="divide-y divide-brand-mist/30">
-            {faq.items.map((f) => (
+            {faq.items.map((f: FaqItem) => (
               <details key={f.question} className="group py-1">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-md text-sm font-medium [&::-webkit-details-marker]:hidden">
                   {f.question}
@@ -218,7 +219,16 @@ export function SupportSection() {
                     className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none"
                   />
                 </summary>
-                <p className="pb-2 text-sm text-muted-foreground">{f.answer}</p>
+                <div className="space-y-1.5 pb-2 text-sm text-muted-foreground">
+                  <p>{f.answer}</p>
+                  {f.items && (
+                    <ul className="list-disc space-y-1 pl-5 marker:text-brand-mist">
+                      {f.items.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </details>
             ))}
           </div>

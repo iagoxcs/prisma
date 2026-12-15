@@ -56,7 +56,8 @@ export type EmphasisItem = { readonly title: string; readonly text: string };
 
 export type PracticeBlock = { readonly title: string; readonly items: readonly string[] };
 
-export type FaqItem = { readonly question: string; readonly answer: string };
+/** Pergunta do FAQ. `items`, quando houver, vira uma lista logo abaixo da resposta (funções e exemplos de pedido). */
+export type FaqItem = { readonly question: string; readonly answer: string; readonly items?: readonly string[] };
 
 // ---------- Topo e abertura ----------
 
@@ -348,6 +349,48 @@ export const faq = {
     {
       question: "O assistente não respondeu no canal. Por quê?",
       answer: "No canal, ele só responde quando é mencionado: escreva @prisma na mensagem. Pedidos em áudio só são transcritos na mensagem direta.",
+    },
+    {
+      question: "O que posso pedir ao assistente sobre os projetos?",
+      answer: "Peça como pediria a um colega. Alguns exemplos:",
+      items: [
+        "“Quais são minhas tarefas atrasadas?” ou “Qual o status da #252?”",
+        "“Cria uma tarefa no projeto X para revisar o POP de compras até sexta.”",
+        "Envie uma ata ou planilha e peça: “Cria as tarefas desta lista no projeto X.”",
+        "“Coloca em Minhas Tarefas: ligar para o cliente amanhã.”",
+        "No canal do projeto: “@prisma, resume o que foi decidido aqui esta semana.”",
+        "“Registra esta transcrição no Contexto do projeto X.”",
+        "“Lê este PDF e me diz os prazos” ou “Gera o relatório em .docx no papel timbrado.”",
+      ],
+    },
+    {
+      question: "O que o assistente faz com o Microsoft 365?",
+      answer: "Com a sua conta Microsoft conectada, ele trabalha com a sua agenda, os seus e-mails e as reuniões do Teams, só na mensagem direta:",
+      items: [
+        "Agenda: mostra seus compromissos e acha horários livres em comum com colegas, em dias úteis, das 8h às 18h.",
+        "Reuniões: cria (com link do Teams), altera, cancela e responde convites.",
+        "E-mail: lista, lê e resume e-mails e baixa anexos para o assistente ler ou registrar no projeto.",
+        "Teams: busca a transcrição de uma reunião para virar ata ou entrar no Contexto do projeto.",
+      ],
+    },
+    {
+      question: "Como conecto minha conta Microsoft?",
+      answer: "Quem usa o assistente encontra, em Minha conta, o bloco Microsoft 365 (Outlook e Teams): clique em Conectar conta Microsoft e entre com o seu e-mail @ambienteconsulta.com.br. Só contas da Ambiente são aceitas, e o Prisma não vê a sua senha da Microsoft. Para parar, use Desconectar no mesmo bloco.",
+    },
+    {
+      question: "O assistente pode enviar e-mails ou mudar minha agenda sozinho?",
+      answer: "Não. Nos e-mails, ele só lê: não envia, não responde, não move nem apaga. Na agenda, ele mostra uma prévia com quem vai receber o convite ou o aviso, e só grava depois do seu aceite.",
+    },
+    {
+      question: "O que posso pedir sobre agenda, e-mail e Teams?",
+      answer: "Na mensagem direta, por exemplo:",
+      items: [
+        "“O que tenho na agenda amanhã?”",
+        "“Acha um horário livre na quinta com Fulano e Beltrano e marca uma reunião no Teams.”",
+        "“Quais e-mails não lidos chegaram hoje? Algum pede resposta urgente?”",
+        "“Baixa o anexo do e-mail do cliente e cria as tarefas da proposta no projeto X.”",
+        "“Pega a transcrição da reunião de ontem e faz a ata.”",
+      ],
     },
   ] satisfies readonly FaqItem[],
 } as const;
