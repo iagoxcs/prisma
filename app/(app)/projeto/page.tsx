@@ -43,7 +43,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "escopos", label: "Escopos" },
 ];
 const DEFAULT_TAB: Tab = "quadro";
-const TASK_COLS = "id, code, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position, routine_id, concluded_at";
+const TASK_COLS = "id, code, project_id, category_id, title, description, status, assignee_id, client_owner, start_date, due_date, position, routine_id, concluded_at, parent_id";
 
 // Abas que dependem de capacidade (as demais aparecem para todo membro). Rotinas: a leitura pede task.view_all.
 const TAB_PERMS: Partial<Record<Tab, Permission[]>> = {
@@ -176,6 +176,7 @@ function ProjetoDetalhe() {
   const canManageScopes = !archived && (isManager || can("scope.manage"));
   const canDeleteTasks = !archived && (isManager || can("task.delete"));
   const taskPowers = {
+    create: !archived && (isManager || can("task.create")),
     delete: canDeleteTasks,
     moderate: isManager || can("task.moderate"),
     internalComments: can("comments.internal"),
@@ -261,7 +262,7 @@ function ProjetoDetalhe() {
             tasks={tasks.data ?? []}
             categories={categories.data ?? []}
             people={people.data ?? []}
-            canCreate={!archived && (isManager || can("task.create"))}
+            canCreate={taskPowers.create}
             canManageScopes={canManageScopes}
             readOnly={archived}
             onOpen={setOpenId}
@@ -304,6 +305,8 @@ function ProjetoDetalhe() {
         <TaskPanel
           taskId={activeTaskId}
           task={(tasks.data ?? []).find((t) => t.id === activeTaskId)}
+          tasks={tasks.data ?? []}
+          onOpen={setOpenId}
           categories={categories.data ?? []}
           people={people.data ?? []}
           powers={taskPowers}

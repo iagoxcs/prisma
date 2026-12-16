@@ -100,6 +100,7 @@ Princípios:
 | RF-10 | Comentários com histórico (autor e data). |
 | RF-11 | Visualização **Kanban** com colunas *A Fazer*, *Fazendo* e *Feito*. |
 | RF-12 | Visualização em **Gantt** para tarefas e projetos. |
+| RF-12a | **Subtarefas** (P62, 16/12/2026): uma tarefa pode ter uma tarefa-mãe do mesmo projeto, num nível só. No Quadro a subtarefa aparece dentro do card da mãe, e na Lista logo abaixo dela. A mãe mostra o progresso (feitas/total, sem canceladas) e não muda de status sozinha. Ao excluir a mãe, quem exclui escolhe entre manter as subtarefas (viram tarefas comuns) e excluí-las junto. |
 
 > O Gantt exige data de início além do prazo. O campo `start_date` é adicionado ao modelo (seção 6).
 
@@ -163,7 +164,7 @@ Princípios:
 | `projects` | id, client_id, nome, status, gerente_id, início, fim | RF-01 |
 | `project_members` | project_id, user_id, papel no projeto | RF-21 |
 | `categories` | id, project_id, nome, cor | RF-02 |
-| `tasks` | id, project_id, category_id, título, descrição, `status` (`todo` / `doing` / `done`), assignee_id, `start_date`, `due_date`, concluded_at, position | RF-06, 11, 12 |
+| `tasks` | id, project_id, category_id, título, descrição, `status` (`todo` / `doing` / `done`), assignee_id, `start_date`, `due_date`, concluded_at, position, parent_id (tarefa-mãe) | RF-06, 11, 12, 12a |
 | `checklist_items` | id, task_id, texto, concluído, ordem | RF-08 |
 | `task_attachments` | id, task_id, storage_path, nome, tamanho, mime, uploaded_by | RF-09 |
 | `comments` | id, task_id, author_id, corpo, `is_internal` | RF-10, 22 |
