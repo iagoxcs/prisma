@@ -1191,6 +1191,7 @@ export type Database = {
           description: string | null
           due_date: string | null
           id: string
+          parent_id: string | null
           position: number
           project_id: string
           routine_id: string | null
@@ -1211,6 +1212,7 @@ export type Database = {
           description?: string | null
           due_date?: string | null
           id?: string
+          parent_id?: string | null
           position?: number
           project_id: string
           routine_id?: string | null
@@ -1231,6 +1233,7 @@ export type Database = {
           description?: string | null
           due_date?: string | null
           id?: string
+          parent_id?: string | null
           position?: number
           project_id?: string
           routine_id?: string | null
@@ -1260,6 +1263,13 @@ export type Database = {
             columns: ["created_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
             referencedColumns: ["id"]
           },
           {
