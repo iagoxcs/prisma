@@ -101,6 +101,11 @@ export function ColumnTitle({ status, count }: { status: TaskStatus; count: numb
   );
 }
 
+// Descrição no card (P59), também usada nas Minhas Tarefas: até 3 linhas, preservando as quebras.
+export function CardDescription({ text }: { text: string }) {
+  return <span className="line-clamp-3 text-[0.8125rem] whitespace-pre-line wrap-anywhere text-muted-foreground">{text.trim()}</span>;
+}
+
 // Toque fica com o TouchSensor (com atraso); o PointerSensor atende mouse e caneta.
 class MousePointerSensor extends PointerSensor {
   static activators = [
@@ -654,6 +659,8 @@ function TaskCard({
         <span className="num mr-1.5 text-[0.8125rem] font-normal text-muted-foreground">{taskCode(t.code)}</span>
         {t.title}
       </span>
+      {/* Descrição (P59): texto puro, até 3 linhas; os links ficam no painel (não dá para aninhar link no botão). */}
+      {t.description?.trim() && <CardDescription text={t.description} />}
       <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-muted-foreground">
         {assignee ? (
           <UserAvatar name={assignee} url={photoOf.get(t.assignee_id!)} />
