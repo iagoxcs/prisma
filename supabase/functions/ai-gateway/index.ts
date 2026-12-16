@@ -20,6 +20,12 @@
 // os registros de um projeto sem o corpo; search_context avisa quando o trecho veio cortado.
 // P50 (code.ts): tarefas trazem o código sequencial (code, exibido como #252); get_task aceita o código no lugar
 // do id; as prévias citam "#252 “Título”" e a confirmação de criação devolve o código da tarefa nova.
+// P54d (m365.ts): agenda, e-mails, anexos e transcrições do Teams da própria pessoa, com o token dela no Microsoft
+// Graph (conexão em m365_connections, cifrada; ver _shared/m365.ts). Só leitura e sem sessão do Prisma: o token
+// é da pessoa resolvida pelo discord_user_id, e o plugin só oferece estas ferramentas na DM.
+// P54e (m365-agenda.ts): criar, alterar, cancelar e responder eventos pela mesma prévia com ✅ (propose/commit),
+// com project_id nulo. O propose resolve participantes e lê o evento com o token da pessoa; o commit envia ao Graph
+// exatamente o que a prévia mostrou.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
 import { ARCHIVED_MSG, isArchivedError, isArchivedRow } from "./archive.ts";
@@ -29,6 +35,17 @@ import { groupMovement, type MovementProject, type MovementRow, periodBounds } f
 import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
 import { aggregateUsage, parseRange, parseUsageRows, todayBrt, type UsageRow, UsageError, type UsageSource } from "./usage.ts";
 import { codedRef, parseTaskCode } from "./code.ts";
+import { accessTokenFor, M365Error, m365Config } from "../_shared/m365.ts";
+import { M365_TOOLS, M365ArgError, m365Loggable, type M365Tool, runM365Read } from "./m365.ts";
+import {
+  executeM365Action,
+  isM365Action,
+  type M365Action,
+  type M365Op,
+  m365WriteLoggable,
+  prepareM365Action,
+  validateM365Action,
+} from "./m365-agenda.ts";
 
 const RATE_LIMIT_PER_MIN = 30; // DV7
 const PROPOSE_LIMIT_PER_MIN = 10; // DV7: escrita
@@ -289,7 +306,8 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
 // o hash de um segredo aleatório que só o plugin recebe (nunca o LLM nem o usuário). O plugin posta a prévia
 // na DM e só chama commit depois de conferir no Discord que o usuário reagiu ✅ ou respondeu "sim" (S3).
 // commit confere segredo, dono, prazo e uso único e executa com a sessão do usuário: a RLS decide.
-// cancel descarta a proposta. Nenhuma exclusão.
+// cancel descarta a proposta. Nenhuma exclusão no Prisma. Na agenda do Microsoft 365 (P54e), o evento sem convidados
+// que a pessoa organizou sai da agenda dela para os Itens Excluídos do Outlook (recuperável), sempre com o ✅.
 // ---------------------------------------------------------------------------------------------------------
 
 const ACTIONS = ["create_task", "create_tasks", "update_task", "add_comment", "add_context_entry", "attach_file", "create_personal_task"] as const;
@@ -1161,6 +1179,7 @@ async function handleResume(requestId: string): Promise<Response> {
       if (!rotated?.length) continue; // confirmada ou cancelada no meio do caminho
       out.push({
         pending_id: r.id,
+        tool: r.tool, // P54e: o plugin distingue a prévia da agenda (cabeçalho e nota)
         discord_user_id: r.discord_user_id,
         channel_id: r.discord_channel_id,
         message_id: r.discord_message_id,
@@ -1212,6 +1231,29 @@ async function handleUsage(requestId: string, args: Args): Promise<Response> {
     await audit("error", { code: "internal" });
     return json({ code: "internal", error: "Erro interno." }, 500);
   }
+}
+
+// P54d: m365_status lê só a linha da conexão (sem os tokens); as demais pegam o token da pessoa (renovado quando
+// vence) e vão ao Graph. Sem conexão: m365_not_linked, com o caminho para conectar em Minha conta.
+async function m365Read(service: SupabaseClient, userId: string, tool: M365Tool, args: Args): Promise<Record<string, unknown>> {
+  if (tool === "m365_status") {
+    const { data, error } = await service
+      .from("m365_connections")
+      .select("email, display_name, linked_at, last_used_at")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) throw new Error("falha ao ler m365_connections");
+    if (!data) {
+      return {
+        linked: false,
+        how_to_link: "Conecte em Minha conta, no site do Prisma: https://prisma.ambienteconsulta.com.br/conta/ (bloco Microsoft 365).",
+      };
+    }
+    return { linked: true, ...data };
+  }
+  const cfg = m365Config();
+  const { token, email } = await accessTokenFor(service, cfg, userId);
+  return await runM365Read(tool, token, email, args);
 }
 
 Deno.serve(async (req) => {
@@ -1273,7 +1315,13 @@ Deno.serve(async (req) => {
       status,
       tool: auditTool,
       user_id: userId,
-      input: { args: loggable(args) },
+      input: {
+        args: (M365_TOOLS as readonly string[]).includes(tool)
+          ? m365Loggable(args)
+          : tool === "propose" && isM365Action(args.action)
+          ? m365WriteLoggable(args)
+          : loggable(args),
+      },
       result,
       request_id: requestId,
       project_id: projectArg,
@@ -1282,7 +1330,10 @@ Deno.serve(async (req) => {
     if (error) console.error(`ai_actions_log: falha ao gravar (${error.code ?? "sem código"})`);
   };
 
-  if (!(TOOLS as readonly string[]).includes(tool) && !(WRITE_TOOLS as readonly string[]).includes(tool)) {
+  if (
+    !(TOOLS as readonly string[]).includes(tool) && !(WRITE_TOOLS as readonly string[]).includes(tool) &&
+    !(M365_TOOLS as readonly string[]).includes(tool)
+  ) {
     await audit("denied", { code: "tool_not_allowed" });
     return json({ code: "tool_not_allowed", error: "Ferramenta não permitida." }, 400);
   }
@@ -1361,8 +1412,19 @@ Deno.serve(async (req) => {
     const action = str(args, "action", true)!;
     auditTool = `propose:${action}`.slice(0, 64);
     const raw = args.params && typeof args.params === "object" && !Array.isArray(args.params) ? (args.params as Args) : {};
-    const params = validateAction(action, raw);
-    const { summary, project_id } = await describe(await openSession(), action as Action, params);
+    let params: AnyParams | M365Op;
+    let summary: string;
+    let project_id: string | null;
+    if (isM365Action(action)) {
+      // Agenda do Microsoft 365: valida, resolve participantes e lê o evento com o token da pessoa. Sem projeto.
+      const draft = validateM365Action(action, raw);
+      const { token, email } = await accessTokenFor(service, m365Config(), userId!);
+      ({ params, summary } = await prepareM365Action(token, email, draft));
+      project_id = null;
+    } else {
+      params = validateAction(action, raw);
+      ({ summary, project_id } = await describe(await openSession(), action as Action, params));
+    }
     projectArg = project_id;
     const pendingId = crypto.randomUUID();
     const code = newCode();
@@ -1394,7 +1456,7 @@ Deno.serve(async (req) => {
     // Ação de outro usuário responde como inexistente: não revela que o id existe.
     if (!pa || pa.user_id !== userId) throw new GatewayError(404, "not_found", "Ação pendente não encontrada.");
     auditTool = `commit:${pa.tool}`.slice(0, 64);
-    const input = pa.input as { action: Action; params: AnyParams; summary: string; project_id: string | null };
+    const input = pa.input as { action: Action | M365Action; params: AnyParams | M365Op; summary: string; project_id: string | null };
     projectArg = input.project_id ?? null;
     if (pa.status !== "proposed") {
       throw new GatewayError(409, "not_pending", "Esta ação já foi confirmada, cancelada ou expirou. Peça uma nova.");
@@ -1428,6 +1490,12 @@ Deno.serve(async (req) => {
     if (!claimed?.length) throw new GatewayError(409, "not_pending", "Esta ação já foi confirmada, cancelada ou expirou.");
 
     try {
+      if (isM365Action(input.action)) {
+        const { token } = await accessTokenFor(service, m365Config(), userId!);
+        const done = await executeM365Action(token, input.params as M365Op, pendingId);
+        await audit("executed", { pending_id: pendingId, entity_id: done.id });
+        return json({ ok: true, tool, data: { pending_id: pendingId, action: input.action, ...done, summary: input.summary } });
+      }
       if (input.action === "create_tasks") {
         const { ids, codes } = await executeBatch(await openSession(), userId!, input.params as BatchParams);
         // Uma linha de log por tarefa criada. Elas contam no limite por minuto (RATE_LIMIT_PER_MIN): depois de
@@ -1513,6 +1581,12 @@ Deno.serve(async (req) => {
     }
     if (tool === "propose") return await propose();
     if (tool === "commit") return await commit();
+    if ((M365_TOOLS as readonly string[]).includes(tool)) {
+      const data = await m365Read(service, userId!, tool as M365Tool, args);
+      const n = typeof data.count === "number" ? data.count : 1;
+      await audit("executed", { count: n });
+      return json({ ok: true, tool, count: n, data });
+    }
     const data = await runTool(await openSession(), tool as Tool, args);
     const n = Array.isArray(data) ? data.length : data ? 1 : 0;
     await audit("executed", { count: n });
@@ -1520,6 +1594,14 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof GatewayError) {
       await audit("denied", { code: e.code });
+      return json({ code: e.code, error: e.message }, e.status);
+    }
+    if (e instanceof M365ArgError) {
+      await audit("denied", { code: "invalid_args" });
+      return json({ code: "invalid_args", error: e.message }, 400);
+    }
+    if (e instanceof M365Error) {
+      await audit(e.status >= 500 ? "error" : "denied", { code: e.code });
       return json({ code: e.code, error: e.message }, e.status);
     }
     console.error(`ai-gateway: ${auditTool} falhou (${e instanceof Error ? e.message : "erro"})`);
