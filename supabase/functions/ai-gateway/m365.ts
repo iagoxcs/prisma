@@ -340,9 +340,13 @@ export interface Person {
   email: string;
 }
 
+type Candidate = Person & { job_title: string | null };
+
 export interface PeopleResult {
   resolved: Person[];
-  ambiguous: { query: string; candidates: (Person & { job_title: string | null })[] }[];
+  ambiguous: { query: string; candidates: Candidate[] }[];
+  // P54g: o nome inteiro não apareceu, mas o primeiro nome sim. Nunca resolve sozinho: o assistente pergunta.
+  suggested: { query: string; candidates: Candidate[] }[];
   not_found: string[];
 }
 
@@ -350,10 +354,26 @@ function norm(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
+// Membros do diretório (sem convidados e sem quem não tem caixa de e-mail) cujo nome ou e-mail começa pelo termo.
+async function searchMembers(token: string, term: string, fetchFn: FetchFn): Promise<Candidate[]> {
+  const p = new URLSearchParams({
+    $search: `"displayName:${term}" OR "mail:${term}"`,
+    $select: "displayName,mail,jobTitle,userType",
+    $top: "10",
+    $count: "true",
+  });
+  const res = await graph<{ value?: Json[] }>(token, `/users?${qs(p)}`, { headers: { ConsistencyLevel: "eventual" } }, fetchFn);
+  return (res.value ?? [])
+    .filter((u) => String(u.userType ?? "Member").toLowerCase() !== "guest" && typeof u.mail === "string" && u.mail)
+    .map((u) => ({ name: String(u.displayName ?? ""), email: String(u.mail).toLowerCase(), job_title: (u.jobTitle as string) ?? null }));
+}
+
 // Nome → e-mail no diretório da Ambiente (só membros, sem convidados). E-mail digitado passa direto. Um nome que
 // bate exatamente com um só candidato resolve; senão a lista de candidatos volta para o assistente perguntar.
+// P54g (16/12/2026): o nome de exibição no Entra ID pode não ter o sobrenome falado ("Iago - Ambiente Consulta"
+// para "Iago Oliveira"). Sem resultado para o nome inteiro, busca pelo primeiro nome e devolve os candidatos.
 export async function resolvePeople(token: string, queries: string[], fetchFn: FetchFn = fetch): Promise<PeopleResult> {
-  const out: PeopleResult = { resolved: [], ambiguous: [], not_found: [] };
+  const out: PeopleResult = { resolved: [], ambiguous: [], suggested: [], not_found: [] };
   for (const q of queries) {
     if (q.includes("@")) {
       if (!isEmail(q)) throw new M365ArgError(`E-mail inválido: ${q}`);
@@ -365,21 +385,17 @@ export async function resolvePeople(token: string, queries: string[], fetchFn: F
       out.not_found.push(q);
       continue;
     }
-    const p = new URLSearchParams({
-      $search: `"displayName:${term}" OR "mail:${term}"`,
-      $select: "displayName,mail,jobTitle,userType",
-      $top: "10",
-      $count: "true",
-    });
-    const res = await graph<{ value?: Json[] }>(token, `/users?${qs(p)}`, { headers: { ConsistencyLevel: "eventual" } }, fetchFn);
-    const members = (res.value ?? [])
-      .filter((u) => String(u.userType ?? "Member").toLowerCase() !== "guest" && typeof u.mail === "string" && u.mail)
-      .map((u) => ({ name: String(u.displayName ?? ""), email: String(u.mail).toLowerCase(), job_title: (u.jobTitle as string) ?? null }));
+    const members = await searchMembers(token, term, fetchFn);
     const exact = members.filter((m) => norm(m.name) === norm(q));
     if (members.length === 1) out.resolved.push({ name: members[0].name, email: members[0].email });
     else if (exact.length === 1) out.resolved.push({ name: exact[0].name, email: exact[0].email });
-    else if (members.length === 0) out.not_found.push(q);
-    else out.ambiguous.push({ query: q, candidates: members });
+    else if (members.length > 1) out.ambiguous.push({ query: q, candidates: members });
+    else {
+      const first = term.split(" ")[0];
+      const byFirst = first !== term && first.length >= 2 ? await searchMembers(token, first, fetchFn) : [];
+      if (byFirst.length) out.suggested.push({ query: q, candidates: byFirst });
+      else out.not_found.push(q);
+    }
   }
   const seen = new Set<string>();
   out.resolved = out.resolved.filter((p) => !seen.has(p.email) && seen.add(p.email));
@@ -418,8 +434,14 @@ export async function freeBusy(token: string, myEmail: string, args: Args, fetch
   const r = dayRange(args, { defaultDays: 5, maxDays: FREE_MAX_DAYS }, now);
   const duration = intArg(args, "duracao_minutos", 15, 480, 60);
   const people = await resolvePeople(token, queries, fetchFn);
-  if (people.ambiguous.length || people.not_found.length) {
-    return { needs_choice: true, ambiguous: people.ambiguous, not_found: people.not_found, resolved: people.resolved };
+  if (people.ambiguous.length || people.suggested.length || people.not_found.length) {
+    return {
+      needs_choice: true,
+      ambiguous: people.ambiguous,
+      suggested: people.suggested,
+      not_found: people.not_found,
+      resolved: people.resolved,
+    };
   }
   const schedules = [myEmail.toLowerCase(), ...people.resolved.map((p) => p.email).filter((e) => e !== myEmail.toLowerCase())];
   const interval = 30;

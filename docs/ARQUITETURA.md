@@ -150,7 +150,7 @@ Cada pessoa liga a própria conta Microsoft 365 da Ambiente (Outlook e Teams), e
   - Cancelar: o organizador cancela com mensagem aos convidados. O evento sem convidados vai para os Itens Excluídos do Outlook (recuperável). O convidado recusa.
   - Responder: aceitar, recusar ou talvez, com ou sem aviso ao organizador.
   - Recusados: evento cancelado, já terminado, série inteira (só ocorrência) e horário de evento de dia inteiro.
-- Nome ambíguo ou fora do diretório não vira prévia: o erro lista os candidatos, e o bot pergunta.
+- Nome ambíguo ou fora do diretório não vira prévia: o erro lista os candidatos, e o bot pergunta. Quando o nome completo não aparece (o nome de exibição no Entra ID pode não ter o sobrenome falado), a busca tenta o primeiro nome e devolve os candidatos, sem escolher sozinha, nem com um só (P54g).
 - Criar usa `transactionId` igual ao id da prévia, para o Graph não duplicar o evento numa repetição.
 - Log: na proposta, só os nomes dos campos, as datas, a resposta e as contagens (`m365WriteLoggable`). Assunto, local, descrição, mensagem e participantes não entram.
 - Lógica em `supabase/functions/ai-gateway/m365-agenda.ts`, com testes em `m365-agenda.test.ts`.
