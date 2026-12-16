@@ -211,7 +211,7 @@ export function TaskPanel({
             </header>
             {readOnly && <p className="text-sm text-muted-foreground">Projeto arquivado: a tarefa fica só para consulta.</p>}
             {/* fieldset disabled desliga de uma vez campos e checklist do projeto arquivado. */}
-            <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-7 border-0 p-0">
+            <fieldset disabled={readOnly} className="min-w-0 space-y-7 border-0 p-0">
               <Details
                 key={taskId}
                 task={task}
@@ -230,7 +230,7 @@ export function TaskPanel({
                 <Subtasks task={task} tasks={tasks} people={people} canCreate={powers.create} readOnly={readOnly} onOpen={switchTo} onChanged={onChanged} />
               </div>
             )}
-            <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-7 border-0 p-0">
+            <fieldset disabled={readOnly} className="min-w-0 space-y-7 border-0 p-0">
               <div id="checklist" className="scroll-mt-28">
                 <Checklist taskId={taskId} />
               </div>

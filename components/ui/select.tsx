@@ -60,8 +60,10 @@ function Select({ value, onChange, children, className, id, name, required, disa
           className,
         )}
       >
-        {/* Rótulos invisíveis empilhados: a largura acompanha a opção mais longa, como no nativo. */}
-        <span className="grid min-w-0 grid-cols-[minmax(0,max-content)]">
+        {/* Rótulos invisíveis empilhados: a largura acompanha a opção mais longa, como no nativo.
+            overflow-hidden corta o que passa da largura disponível (títulos longos de tarefa),
+            senão o excesso invisível vira rolagem lateral no painel em volta. */}
+        <span className="grid min-w-0 grid-cols-[minmax(0,max-content)] overflow-hidden">
           <SelectPrimitive.Value className="truncate [grid-area:1/1]" />
           {options.map((o) => (
             <span key={o.value} aria-hidden className="invisible h-0 pr-px whitespace-nowrap [grid-area:1/1]">
