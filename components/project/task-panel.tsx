@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Download, Paperclip, Repeat, X } from "lucide-react";
+import { CornerLeftUp, Download, Paperclip, Repeat, Unlink, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { DocCategoryField, useCanCategorize } from "@/components/documents/doc-category";
 import { PreviewButton } from "@/components/files/file-preview";
 import { LinkedText, TextLinks } from "@/components/linked-text";
+import { SubtaskDeleteChoice } from "@/components/project/task-list";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -14,11 +15,14 @@ import { Label } from "@/components/ui/label";
 import { downloadFile, formatSize } from "@/lib/attachments";
 import { dateTime, shortDate, taskCode } from "@/lib/format";
 import { getSupabase } from "@/lib/supabase/client";
-import { OVERDUE_BADGE, TASK_STATUS_COLOR } from "@/lib/theme/status";
+import { OVERDUE_BADGE, TASK_STATUS_COLOR, TASK_STATUS_DOT } from "@/lib/theme/status";
 import { MSG_ERROR, OVERLAY, SELECT_CLASS as BASE_SELECT, TEXTAREA_CLASS, restoreFocus, trapFocus } from "@/lib/ui";
 import { useAutosave } from "@/lib/use-autosave";
 import { useQuery } from "@/lib/use-query";
 import { SaveStatus } from "@/components/ui/save-status";
+import { UserAvatar } from "@/components/ui/user-avatar";
+import { useAvatarUrls } from "@/lib/avatar";
+import { subtaskProgress } from "@/lib/subtasks";
 import { cn } from "@/lib/utils";
 import {
   isOpenTask,
@@ -39,11 +43,13 @@ const BUCKET = "task-attachments";
 const SELECT_CLASS = `${BASE_SELECT} w-full`;
 
 // Atalhos do cabeçalho: o id fica num invólucro, para não mexer nas seções em si.
+// Subtarefas (P62) só aparece em tarefa-raiz: subtarefa não tem subtarefa.
 const SECTIONS = [
+  { id: "subtarefas", label: "Subtarefas" },
   { id: "checklist", label: "Checklist" },
   { id: "anexos", label: "Anexos" },
   { id: "comentarios", label: "Comentários" },
-] as const;
+];
 
 // Com prefers-reduced-motion, o salto é instantâneo.
 function scrollToSection(id: string) {
@@ -51,12 +57,14 @@ function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
 }
 
-/** Ações da tarefa que dependem do perfil: excluir, remover anexo de outra pessoa, comentário interno. */
-export type TaskPowers = { delete: boolean; moderate: boolean; internalComments: boolean };
+/** Ações da tarefa que dependem do perfil: criar subtarefa, excluir, remover anexo de outra pessoa, comentário interno. */
+export type TaskPowers = { create: boolean; delete: boolean; moderate: boolean; internalComments: boolean };
 
 export function TaskPanel({
   taskId,
   task,
+  tasks,
+  onOpen,
   categories,
   people,
   powers,
@@ -66,6 +74,10 @@ export function TaskPanel({
 }: {
   taskId: string;
   task: Task | undefined;
+  /** Tarefas do projeto: mãe, subtarefas e candidatas a vínculo (P62). */
+  tasks: Task[];
+  /** Abre outra tarefa no mesmo painel (mãe ou subtarefa). */
+  onOpen: (id: string) => void;
   categories: Category[];
   people: Person[];
   /** O que o perfil pode nesta tarefa (capacidades, calculadas pela página do projeto). Só UX: a RLS decide. */
@@ -78,6 +90,8 @@ export function TaskPanel({
   const asideRef = useRef<HTMLElement>(null);
   const saverRef = useRef<SaverHandle | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // Tarefa a abrir depois de descartar (troca para mãe ou subtarefa); nulo = fechar o painel.
+  const [pendingOpen, setPendingOpen] = useState<string | null>(null);
   const closing = useRef(false);
   const hasTask = !!task;
 
@@ -89,6 +103,12 @@ export function TaskPanel({
     return () => restoreFocus(opener);
   }, [hasTask]);
 
+  // Trocar de tarefa no painel (mãe ↔ subtarefa): volta ao topo e o foco fica no drawer.
+  useEffect(() => {
+    asideRef.current?.scrollTo({ top: 0 });
+    asideRef.current?.focus();
+  }, [taskId]);
+
   // Esc, véu e X passam por aqui: grava na hora o que estiver pendente em Details e fecha.
   // Se não der para gravar (título vazio ou erro), pede confirmação antes de descartar.
   const requestClose = async () => {
@@ -97,11 +117,29 @@ export function TaskPanel({
     const ok = (await saverRef.current?.flush()) ?? true;
     closing.current = false;
     if (ok) onClose();
-    else setConfirmDiscard(true);
+    else {
+      setPendingOpen(null);
+      setConfirmDiscard(true);
+    }
+  };
+
+  // Abrir a mãe ou uma subtarefa: grava antes o que estiver pendente, como ao fechar.
+  const switchTo = async (id: string) => {
+    if (closing.current) return;
+    closing.current = true;
+    const ok = (await saverRef.current?.flush()) ?? true;
+    closing.current = false;
+    if (ok) onOpen(id);
+    else {
+      setPendingOpen(id);
+      setConfirmDiscard(true);
+    }
   };
 
   if (!task) return null;
   const overdue = !!task.due_date && isOpenTask(task.status) && task.due_date < todayISO();
+  const parent = task.parent_id ? tasks.find((t) => t.id === task.parent_id) : undefined;
+  const sections = task.parent_id ? SECTIONS.filter((s) => s.id !== "subtarefas") : SECTIONS;
   // Portal para o <body>: a lâmina (<main>) tem backdrop-filter, que prenderia o position: fixed dentro dela.
   // O drawer é sólido (bg-popover), como os diálogos: vidro sobre o Kanban comprometia a leitura dos campos.
   // key força o formulário a reinicializar ao trocar de tarefa.
@@ -142,8 +180,8 @@ export function TaskPanel({
                     <Repeat className="size-3.5" strokeWidth={1.75} aria-hidden /> Tarefa de rotina
                   </span>
                 )}
-                <nav aria-label="Seções da tarefa" className="ml-auto flex gap-1">
-                  {SECTIONS.map((s) => (
+                <nav aria-label="Seções da tarefa" className="ml-auto flex flex-wrap gap-1">
+                  {sections.map((s) => (
                     <a
                       key={s.id}
                       href={`#${s.id}`}
@@ -158,11 +196,41 @@ export function TaskPanel({
                   ))}
                 </nav>
               </div>
+              {parent && (
+                <button
+                  type="button"
+                  onClick={() => switchTo(parent.id)}
+                  className="-ml-1 flex min-h-9 max-w-full items-center gap-1.5 rounded-md px-1 text-left text-[0.8125rem] text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <CornerLeftUp className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  <span className="shrink-0">Subtarefa de</span>
+                  <span className="num shrink-0">{taskCode(parent.code)}</span>
+                  <span className="min-w-0 truncate font-medium text-foreground">{parent.title}</span>
+                </button>
+              )}
             </header>
             {readOnly && <p className="text-sm text-muted-foreground">Projeto arquivado: a tarefa fica só para consulta.</p>}
             {/* fieldset disabled desliga de uma vez campos e checklist do projeto arquivado. */}
             <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-7 border-0 p-0">
-              <Details key={taskId} task={task} categories={categories} people={people} canDelete={powers.delete} onChanged={onChanged} onClose={onClose} saverRef={saverRef} />
+              <Details
+                key={taskId}
+                task={task}
+                tasks={tasks}
+                categories={categories}
+                people={people}
+                canDelete={powers.delete}
+                onChanged={onChanged}
+                onClose={onClose}
+                saverRef={saverRef}
+              />
+            </fieldset>
+            {/* Fora do fieldset: no projeto arquivado, as subtarefas ainda abrem para consulta. */}
+            {!task.parent_id && (
+              <div id="subtarefas" className="scroll-mt-28">
+                <Subtasks task={task} tasks={tasks} people={people} canCreate={powers.create} readOnly={readOnly} onOpen={switchTo} onChanged={onChanged} />
+              </div>
+            )}
+            <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-7 border-0 p-0">
               <div id="checklist" className="scroll-mt-28">
                 <Checklist taskId={taskId} />
               </div>
@@ -186,7 +254,9 @@ export function TaskPanel({
         destructive
         onConfirm={() => {
           saverRef.current?.cancel();
-          onClose();
+          setConfirmDiscard(false);
+          if (pendingOpen) onOpen(pendingOpen);
+          else onClose();
         }}
         onCancel={() => setConfirmDiscard(false)}
       />
@@ -204,6 +274,7 @@ function formFromTask(task: Task) {
     category_id: task.category_id ?? "",
     start_date: task.start_date ?? "",
     due_date: task.due_date ?? "",
+    parent_id: task.parent_id ?? "",
   };
 }
 
@@ -219,6 +290,7 @@ function taskPayload(f: TaskForm) {
     category_id: f.category_id || null,
     start_date: f.start_date || null,
     due_date: f.due_date || null,
+    parent_id: f.parent_id || null,
   };
 }
 
@@ -226,6 +298,7 @@ type SaverHandle = { flush: () => Promise<boolean>; cancel: () => void };
 
 function Details({
   task,
+  tasks,
   categories,
   people,
   canDelete,
@@ -234,6 +307,7 @@ function Details({
   saverRef,
 }: {
   task: Task;
+  tasks: Task[];
   categories: Category[];
   people: Person[];
   canDelete: boolean;
@@ -246,6 +320,14 @@ function Details({
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteKids, setDeleteKids] = useState(false);
+  // Subtarefas (P62): todas, inclusive canceladas (entram na escolha da exclusão).
+  const childIds = useMemo(() => tasks.filter((t) => t.parent_id === task.id).map((t) => t.id), [tasks, task.id]);
+  // Candidatas a mãe: tarefas-raiz do projeto, sem a própria; a mãe atual fica mesmo se cancelada.
+  const parentOptions = useMemo(
+    () => tasks.filter((t) => !t.parent_id && t.id !== task.id && (t.status !== "cancelled" || t.id === task.parent_id)),
+    [tasks, task.id, task.parent_id],
+  );
 
   // Salvamento automático: envia só os campos que mudaram desde a última gravação.
   const autosave = useAutosave(form, {
@@ -271,11 +353,13 @@ function Details({
 
   async function remove() {
     setDeleting(true);
-    const { error } = await getSupabase().from("tasks").delete().eq("id", task.id);
+    // Sem marcar "excluir também", as subtarefas ficam no projeto, sem mãe (on delete set null).
+    const ids = deleteKids ? [task.id, ...childIds] : [task.id];
+    const { data, error } = await getSupabase().from("tasks").delete().in("id", ids).select("id");
     setDeleting(false);
-    if (error) {
+    if (error || !data?.some((r) => r.id === task.id)) {
       setConfirmDelete(false);
-      return setError(error.message);
+      return setError(error?.message ?? "Sem permissão para excluir esta tarefa.");
     }
     cancel();
     onChanged();
@@ -337,6 +421,19 @@ function Details({
             ))}
           </Select>
         </div>
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="t-parent">Tarefa-mãe</Label>
+          <Select id="t-parent" className={SELECT_CLASS} value={form.parent_id} disabled={childIds.length > 0} onChange={(e) => set("parent_id", e.target.value)}>
+            <option value="">Nenhuma (tarefa principal)</option>
+            {form.parent_id && !parentOptions.some((p) => p.id === form.parent_id) && <option value={form.parent_id}>Tarefa-mãe atual</option>}
+            {parentOptions.map((p) => (
+              <option key={p.id} value={p.id}>{`${taskCode(p.code)} ${p.title}`}</option>
+            ))}
+          </Select>
+          {childIds.length > 0 && (
+            <p className="text-[0.8125rem] text-muted-foreground">Esta tarefa tem subtarefas, por isso não pode virar subtarefa.</p>
+          )}
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor="t-start">Início</Label>
           <Input id="t-start" type="date" className="num" value={form.start_date} onChange={(e) => set("start_date", e.target.value)} />
@@ -361,9 +458,159 @@ function Details({
         destructive
         busy={deleting}
         onConfirm={remove}
-        onCancel={() => setConfirmDelete(false)}
-      />
+        onCancel={() => {
+          setConfirmDelete(false);
+          setDeleteKids(false);
+        }}
+      >
+        {childIds.length > 0 && (
+          <SubtaskDeleteChoice count={childIds.length} deleteKids={deleteKids} onChange={setDeleteKids} name={`excluir-subtarefas-${task.id}`} />
+        )}
+      </ConfirmDialog>
     </form>
+  );
+}
+
+// Subtarefas (P62): progresso, lista (abrir e desvincular), criação e vínculo de tarefa existente.
+// A RLS decide: criar pede task.create; vincular e desvincular pedem edição na subtarefa.
+function Subtasks({
+  task,
+  tasks,
+  people,
+  canCreate,
+  readOnly,
+  onOpen,
+  onChanged,
+}: {
+  task: Task;
+  tasks: Task[];
+  people: Person[];
+  canCreate: boolean;
+  readOnly: boolean;
+  onOpen: (id: string) => void;
+  onChanged: () => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const children = useMemo(() => tasks.filter((t) => t.parent_id === task.id).sort((a, b) => a.position - b.position), [tasks, task.id]);
+  // Vincular: tarefas-raiz do projeto que não têm subtarefas (um nível só), sem a própria e sem as canceladas.
+  const candidates = useMemo(() => {
+    const parents = new Set(tasks.flatMap((t) => (t.parent_id ? [t.parent_id] : [])));
+    return tasks.filter((t) => !t.parent_id && t.id !== task.id && t.status !== "cancelled" && !parents.has(t.id));
+  }, [tasks, task.id]);
+  const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
+  const avatarUrls = useAvatarUrls(people.map((p) => p.avatar_path));
+  const photoOf = (id: string) => {
+    const path = people.find((p) => p.id === id)?.avatar_path;
+    return path ? avatarUrls.get(path) : undefined;
+  };
+  const { done, total } = subtaskProgress(children);
+  const today = todayISO();
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const text = title.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setError(null);
+    // Herda o escopo da mãe e entra no fim de A Fazer.
+    const max = Math.max(0, ...tasks.filter((t) => t.status === "todo").map((t) => t.position));
+    const { error } = await getSupabase()
+      .from("tasks")
+      .insert({ project_id: task.project_id, title: text, parent_id: task.id, category_id: task.category_id, position: max + 1 });
+    setBusy(false);
+    if (error) return setError(error.message);
+    setTitle("");
+    onChanged();
+  }
+
+  async function setParent(id: string, parentId: string | null) {
+    setError(null);
+    const { data, error } = await getSupabase().from("tasks").update({ parent_id: parentId }).eq("id", id).select("id");
+    if (error) return setError(error.message);
+    if (!data?.length) return setError("Sem permissão para alterar essa tarefa.");
+    onChanged();
+  }
+
+  return (
+    <section className="space-y-3">
+      <h3 className="flex items-center gap-2">
+        Subtarefas
+        {total > 0 && (
+          <span className="num text-sm font-normal text-muted-foreground">
+            {done}/{total}
+          </span>
+        )}
+      </h3>
+      {total > 0 && (
+        <div className="h-1 overflow-hidden rounded-full bg-brand-shallow" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Progresso das subtarefas">
+          <div className="h-full rounded-full bg-status-doing transition-[width] duration-200" style={{ width: `${(done / total) * 100}%` }} />
+        </div>
+      )}
+      {children.length > 0 ? (
+        <ul className="space-y-0.5">
+          {children.map((c) => {
+            const late = !!c.due_date && isOpenTask(c.status) && c.due_date < today;
+            const assignee = c.assignee_id ? names.get(c.assignee_id) : undefined;
+            return (
+              <li key={c.id} className="flex min-h-11 items-center gap-1 text-sm">
+                <button
+                  type="button"
+                  onClick={() => onOpen(c.id)}
+                  className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left hover:bg-accent"
+                >
+                  <span className={cn("size-2 shrink-0 rounded-full", TASK_STATUS_DOT[c.status])} aria-hidden />
+                  <span className="sr-only">{TASK_STATUS_LABEL[c.status]}:</span>
+                  <span className="num shrink-0 text-xs text-muted-foreground">{taskCode(c.code)}</span>
+                  <span className={cn("min-w-0 flex-1 truncate", (c.status === "done" || c.status === "cancelled") && "text-muted-foreground line-through")}>
+                    {c.title}
+                  </span>
+                  {assignee && <UserAvatar name={assignee} url={photoOf(c.assignee_id!)} size="xs" />}
+                  {c.due_date &&
+                    (late ? (
+                      <span className={cn("num shrink-0 rounded-md px-1.5 py-0.5 text-xs whitespace-nowrap", OVERDUE_BADGE)}>vencida {shortDate(c.due_date)}</span>
+                    ) : (
+                      <span className="num shrink-0 text-xs whitespace-nowrap text-muted-foreground">{shortDate(c.due_date)}</span>
+                    ))}
+                </button>
+                {!readOnly && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Desvincular ${taskCode(c.code)} ${c.title}`}
+                    title="Desvincular (vira tarefa comum)"
+                    className="shrink-0 text-muted-foreground"
+                    onClick={() => setParent(c.id, null)}
+                  >
+                    <Unlink strokeWidth={1.75} />
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-[0.8125rem] text-muted-foreground">Nenhuma subtarefa.</p>
+      )}
+      {!readOnly && canCreate && (
+        <form onSubmit={add} className="flex gap-2">
+          <Input placeholder="Nova subtarefa" aria-label="Título da nova subtarefa" required value={title} readOnly={busy} onChange={(e) => setTitle(e.target.value)} />
+          <Button type="submit" variant="outline" disabled={busy}>
+            Adicionar
+          </Button>
+        </form>
+      )}
+      {!readOnly && candidates.length > 0 && (
+        <Select aria-label="Vincular tarefa existente como subtarefa" className={SELECT_CLASS} value="" onChange={(e) => e.target.value && setParent(e.target.value, task.id)}>
+          <option value="">Vincular tarefa existente…</option>
+          {candidates.map((c) => (
+            <option key={c.id} value={c.id}>{`${taskCode(c.code)} ${c.title}`}</option>
+          ))}
+        </Select>
+      )}
+      {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
+    </section>
   );
 }
 

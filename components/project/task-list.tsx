@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, Repeat, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, CornerDownRight, ListTree, Repeat, Trash2, X } from "lucide-react";
 import { Pagination } from "@/components/pagination";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -10,6 +10,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { parseTaskCode, shortDate, taskCode } from "@/lib/format";
 import { categoryColor, OVERDUE_BADGE, TASK_STATUS_DOT } from "@/lib/theme/status";
 import { MSG_ERROR, MSG_OK, SELECT_CLASS } from "@/lib/ui";
+import { childrenByParent, nestRows, subtaskProgress } from "@/lib/subtasks";
 import { usePageSize } from "@/lib/use-page-size";
 import { cn } from "@/lib/utils";
 import { BOARD_STATUSES, isOpenTask, TASK_STATUS_LABEL, todayISO, type Category, type Person, type Task, type TaskStatus } from "@/types/domain";
@@ -47,6 +48,35 @@ function BulkField({ id, label, children }: { id: string; label: string; childre
       </label>
       {children}
     </div>
+  );
+}
+
+/** Exclusão de mãe com subtarefas (P62): manter as subtarefas (padrão) ou excluí-las junto. Também usada no painel. */
+export function SubtaskDeleteChoice({
+  count,
+  deleteKids,
+  onChange,
+  name,
+}: {
+  count: number;
+  deleteKids: boolean;
+  onChange: (v: boolean) => void;
+  name: string;
+}) {
+  return (
+    <fieldset className="space-y-1 text-sm">
+      <legend className="mb-1">
+        {count === 1 ? "1 subtarefa ficaria sem tarefa-mãe. O que fazer com ela?" : `${count} subtarefas ficariam sem tarefa-mãe. O que fazer com elas?`}
+      </legend>
+      <label className="flex min-h-11 items-center gap-2.5">
+        <input type="radio" name={name} className="size-4 accent-primary" checked={!deleteKids} onChange={() => onChange(false)} />
+        Manter {count === 1 ? "a subtarefa" : "as subtarefas"} no projeto, como {count === 1 ? "tarefa comum" : "tarefas comuns"}
+      </label>
+      <label className="flex min-h-11 items-center gap-2.5">
+        <input type="radio" name={name} className="size-4 accent-primary" checked={deleteKids} onChange={() => onChange(true)} />
+        Excluir também {count === 1 ? "a subtarefa" : `as ${count} subtarefas`}
+      </label>
+    </fieldset>
   );
 }
 
@@ -133,13 +163,30 @@ export function TaskList({
   }, [tasks, search, assignee, category, status, sort, cats, names]);
 
   // Realtime pode encolher a lista: a página nunca passa da última.
-  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  // Subtarefas (P62): cada uma fica logo abaixo da mãe. A paginação conta grupos (mãe e subtarefas), para não separá-los.
+  const ids = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
+  const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const kids = useMemo(() => childrenByParent(tasks), [tasks]);
+  const groups = useMemo(() => nestRows(rows, ids), [rows, ids]);
+  const pages = Math.max(1, Math.ceil(groups.length / pageSize));
   const current = Math.min(page, pages);
-  const visible = rows.slice((current - 1) * pageSize, current * pageSize);
+  const pageGroups = groups.slice((current - 1) * pageSize, current * pageSize);
+  const visible = pageGroups.flatMap((g) => [g.head, ...g.children]);
+  const lines = pageGroups.flatMap((g) => [
+    { t: g.head, kind: g.detached ? ("detached" as const) : ("root" as const) },
+    ...g.children.map((c) => ({ t: c, kind: "child" as const })),
+  ]);
 
   // Realtime pode remover tarefas: a seleção só conta as que ainda existem.
   const selected = useMemo(() => tasks.filter((t) => picked.has(t.id)).map((t) => t.id), [tasks, picked]);
   const pageIds = visible.map((t) => t.id);
+  // Subtarefas das mães selecionadas que ficaram fora da seleção: na exclusão, a pessoa escolhe se saem junto.
+  const loose = useMemo(
+    () => selected.flatMap((id) => (kids.get(id) ?? []).filter((c) => !picked.has(c.id)).map((c) => c.id)),
+    [selected, kids, picked],
+  );
+  const [deleteKids, setDeleteKids] = useState(false);
+  const deleteCount = selected.length + (deleteKids ? loose.length : 0);
   const pageAll = pageIds.length > 0 && pageIds.every((i) => picked.has(i));
   const pageSome = !pageAll && pageIds.some((i) => picked.has(i));
 
@@ -245,15 +292,18 @@ export function TaskList({
     setDeleting(true);
     setError(null);
     setNotice(null);
-    const { data, error: err } = await getSupabase().from("tasks").delete().in("id", selected).select("id");
+    // Sem marcar "excluir também", as subtarefas das mães excluídas ficam no projeto, sem mãe (on delete set null).
+    const target = deleteKids ? [...selected, ...loose] : selected;
+    const { data, error: err } = await getSupabase().from("tasks").delete().in("id", target).select("id");
     setDeleting(false);
     setConfirming(false);
+    setDeleteKids(false);
     if (err) return setError(err.message);
     // RLS filtra em silêncio: compara o que saiu com o que foi pedido.
     const gone = new Set((data ?? []).map((r) => r.id));
     setPicked((s) => new Set([...s].filter((i) => !gone.has(i))));
-    if (gone.size < selected.length) {
-      setError(`${selected.length - gone.size} tarefa(s) não puderam ser excluídas (sem permissão ou já removidas).`);
+    if (gone.size < target.length) {
+      setError(`${target.length - gone.size} tarefa(s) não puderam ser excluídas (sem permissão ou já removidas).`);
     }
     onChanged?.();
   }
@@ -448,9 +498,12 @@ export function TaskList({
               </tr>
             </thead>
             <tbody>
-              {visible.map((t) => {
+              {lines.map(({ t, kind }) => {
                 const cat = t.category_id ? cats.get(t.category_id) : undefined;
                 const overdue = isOpenTask(t.status) && !!t.due_date && t.due_date < today;
+                const sub = kind === "child" ? undefined : kids.get(t.id);
+                const progress = sub?.length ? subtaskProgress(sub) : null;
+                const parent = kind === "detached" && t.parent_id ? byId.get(t.parent_id) : undefined;
                 return (
                   <tr key={t.id} className={cn("h-13 border-b last:border-b-0", picked.has(t.id) && "bg-muted/60")}>
                     {selectable && (
@@ -466,19 +519,39 @@ export function TaskList({
                     )}
                     <td className="num px-4 whitespace-nowrap text-muted-foreground">{taskCode(t.code)}</td>
                     <td className="px-2">
-                      <button
-                        type="button"
-                        onClick={() => onOpen(t.id)}
-                        className="min-h-11 rounded-md px-2 text-left font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                      >
-                        {t.title}
-                      </button>
-                      {t.routine_id && (
-                        <span className="inline-flex align-middle text-muted-foreground" title="Tarefa de rotina">
-                          <Repeat className="size-3.5" strokeWidth={1.75} aria-hidden />
-                          <span className="sr-only">Tarefa de rotina</span>
-                        </span>
-                      )}
+                      <span className={cn("flex items-center gap-1.5", kind === "child" && "pl-4")}>
+                        {kind === "child" && (
+                          <>
+                            <CornerDownRight className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden />
+                            <span className="sr-only">Subtarefa:</span>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpen(t.id)}
+                          className="min-h-11 rounded-md px-2 text-left font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          {t.title}
+                        </button>
+                        {t.routine_id && (
+                          <span className="inline-flex shrink-0 text-muted-foreground" title="Tarefa de rotina">
+                            <Repeat className="size-3.5" strokeWidth={1.75} aria-hidden />
+                            <span className="sr-only">Tarefa de rotina</span>
+                          </span>
+                        )}
+                        {progress && (
+                          <span className="num inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title="Subtarefas feitas">
+                            <ListTree className="size-3.5" strokeWidth={1.75} aria-hidden />
+                            {progress.done}/{progress.total}
+                            <span className="sr-only">subtarefas feitas</span>
+                          </span>
+                        )}
+                        {parent && (
+                          <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
+                            subtarefa de <span className="num">{taskCode(parent.code)}</span>
+                          </span>
+                        )}
+                      </span>
                     </td>
                     <td className="px-4">
                       {cat ? (
@@ -526,16 +599,23 @@ export function TaskList({
 
       <ConfirmDialog
         open={confirming}
-        title={selected.length === 1 ? "Excluir 1 tarefa?" : `Excluir ${selected.length} tarefas?`}
-        description="Comentários, checklists e anexos das tarefas selecionadas também serão removidos. Esta ação não pode ser desfeita."
+        title={deleteCount === 1 ? "Excluir 1 tarefa?" : `Excluir ${deleteCount} tarefas?`}
+        description="Comentários, checklists e anexos das tarefas excluídas também serão removidos. Esta ação não pode ser desfeita."
         confirmLabel={deleting ? "Excluindo…" : "Excluir"}
         destructive
         busy={deleting}
         onConfirm={removeSelected}
-        onCancel={() => setConfirming(false)}
-      />
+        onCancel={() => {
+          setConfirming(false);
+          setDeleteKids(false);
+        }}
+      >
+        {loose.length > 0 && (
+          <SubtaskDeleteChoice count={loose.length} deleteKids={deleteKids} onChange={setDeleteKids} name={`${bulkId}-subtarefas`} />
+        )}
+      </ConfirmDialog>
 
-      <Pagination page={current} pageSize={pageSize} total={rows.length} onPageChange={setPage} onPageSizeChange={setPageSize} />
+      <Pagination page={current} pageSize={pageSize} total={groups.length} onPageChange={setPage} onPageSizeChange={setPageSize} />
     </div>
   );
 }

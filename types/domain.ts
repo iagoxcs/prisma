@@ -80,6 +80,7 @@ export interface Task {
   due_date: string | null;
   position: number;
   routine_id?: string | null; // P29: tarefa gerada por uma rotina do projeto
+  parent_id?: string | null; // P62: tarefa-mãe (subtarefa); um nível só, no mesmo projeto
   concluded_at?: string | null; // preenchido pelo banco ao concluir; ordena a coluna Concluído do Quadro
 }
 
