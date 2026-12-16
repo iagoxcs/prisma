@@ -197,6 +197,35 @@ Deno.test("resolvePeople: e-mail direto, nome único, ambíguo e sem resultado",
   await rejects(() => resolvePeople("tok", ["x@"], router([])), argErr, "e-mail inválido");
 });
 
+// P54g: o nome de exibição no Entra ID pode não ter o sobrenome falado.
+const FULL_EMPTY: Route = ['"displayName:Iago Oliveira"', 200, { value: [] }];
+const FIRST_IAGO: Route = ['"displayName:Iago"', 200, {
+  value: [{ displayName: "Iago - Ambiente Consulta", mail: "iago@a.com", userType: "Member" }],
+}];
+
+Deno.test("resolvePeople: sem o nome inteiro, sugere pelo primeiro nome e não resolve sozinho", async () => {
+  const seen: Request[] = [];
+  const r = await resolvePeople("tok", ["Iago Oliveira"], router([FULL_EMPTY, FIRST_IAGO], seen));
+  eq(r.resolved.length, 0, "não escolhe por conta própria, nem com um candidato só");
+  eq(r.suggested[0]?.query, "Iago Oliveira", "sugestão para o nome pedido");
+  eq(r.suggested[0]?.candidates[0]?.email, "iago@a.com", "candidato do primeiro nome");
+  eq(r.not_found.length, 0, "não some como não encontrado");
+  eq(seen.length, 2, "nome inteiro e depois o primeiro nome");
+
+  const none = await resolvePeople("tok", ["Zé Ninguém"], router([["/users?", 200, { value: [] }]]));
+  eq(none.not_found[0], "Zé Ninguém", "nada nos dois: não encontrado");
+  eq(none.suggested.length, 0, "sem sugestão");
+
+  const once: Request[] = [];
+  const single = await resolvePeople("tok", ["Zé"], router([["/users?", 200, { value: [] }]], once));
+  eq(single.not_found[0], "Zé", "uma palavra só: não encontrado");
+  eq(once.length, 1, "uma palavra só: uma busca");
+
+  const short: Request[] = [];
+  await resolvePeople("tok", ["A Souza"], router([["/users?", 200, { value: [] }]], short));
+  eq(short.length, 1, "primeiro nome com uma letra: sem segunda busca");
+});
+
 Deno.test("listEvents: calendarView no fuso de Brasília", async () => {
   const seen: Request[] = [];
   const out = await listEvents("tok", { inicio: "2026-12-15", fim: "2026-12-16" }, router([
@@ -212,6 +241,9 @@ Deno.test("listEvents: calendarView no fuso de Brasília", async () => {
 Deno.test("freeBusy: pergunta antes se o nome é ambíguo; inclui a própria pessoa", async () => {
   const ask = await freeBusy("tok", "iago@a.com", { pessoas: ["Maria"] }, router([USERS]), NOW);
   eq(ask.needs_choice, true, "ambíguo");
+  const byFirst = await freeBusy("tok", "ana@a.com", { pessoas: ["Iago Oliveira"] }, router([FULL_EMPTY, FIRST_IAGO]), NOW);
+  eq(byFirst.needs_choice, true, "achado só pelo primeiro nome: pergunta");
+  eq((byFirst.suggested as { query: string }[])[0]?.query, "Iago Oliveira", "sugestão no retorno");
 
   const seen: Request[] = [];
   const out = await freeBusy("tok", "Iago@a.com", { pessoas: ["maria.f@a.com"], inicio: "2026-12-15", fim: "2026-12-15", duracao_minutos: 60 }, router([

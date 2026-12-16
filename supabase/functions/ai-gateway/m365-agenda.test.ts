@@ -210,6 +210,19 @@ Deno.test("prepare criar: sem convidados, consulta de conflito com falha e nome 
     none,
     "ambíguo e não encontrado",
   );
+
+  // P54g: o nome inteiro não está no diretório, mas o primeiro nome está; a prévia não sai, e o erro traz o candidato.
+  const withIago = validateM365Action("m365_create_event", { assunto: "X", inicio: "2026-12-15 14:00", participantes: ["Iago Oliveira"] }, NOW);
+  const byFirst = router([
+    ['"displayName:Iago Oliveira"', 200, { value: [] }],
+    ['"displayName:Iago"', 200, { value: [{ displayName: "Iago - Ambiente Consulta", mail: "iago@a.com" }] }],
+  ]);
+  await rejects(
+    () => prepareM365Action("tok", "eu@a.com", withIago, byFirst, NOW),
+    (e) => argMsg('Não achei "Iago Oliveira" pelo nome completo; pelo primeiro nome há: Iago - Ambiente Consulta <iago@a.com>.')(e) &&
+      argMsg("proponha de novo com o e-mail")(e),
+    "achado só pelo primeiro nome",
+  );
 });
 
 Deno.test("prepare alterar: horário mantém a duração, entra e sai gente", async () => {

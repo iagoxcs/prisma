@@ -235,9 +235,14 @@ const people = (list: Person[]) => list.map(personLabel).join(", ");
 // Nome ambíguo ou fora do diretório: nada é proposto, e o assistente pergunta qual é.
 export function assertResolved(r: PeopleResult): void {
   const parts: string[] = [];
+  const options = (cs: PeopleResult["ambiguous"][number]["candidates"]) =>
+    cs.slice(0, 5).map((c) => `${c.name} <${c.email}>${c.job_title ? ` (${c.job_title})` : ""}`).join("; ");
   for (const a of r.ambiguous) {
-    const options = a.candidates.slice(0, 5).map((c) => `${c.name} <${c.email}>${c.job_title ? ` (${c.job_title})` : ""}`);
-    parts.push(`Há mais de uma pessoa para "${a.query}": ${options.join("; ")}.`);
+    parts.push(`Há mais de uma pessoa para "${a.query}": ${options(a.candidates)}.`);
+  }
+  // P54g: achado só pelo primeiro nome; nem com um candidato só a pessoa é escolhida por conta própria.
+  for (const s of r.suggested) {
+    parts.push(`Não achei "${s.query}" pelo nome completo; pelo primeiro nome há: ${options(s.candidates)}.`);
   }
   if (r.not_found.length) {
     parts.push(`Não achei no diretório da Ambiente: ${r.not_found.map((q) => `"${q}"`).join(", ")}.`);
