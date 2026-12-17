@@ -10,6 +10,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -288,7 +289,8 @@ class PreviewTests(unittest.TestCase):
 class ManifestTests(unittest.TestCase):
     def test_manifest_version_tools_and_quotes(self):
         manifest = Path(__file__).with_name("plugin.yaml").read_text(encoding="utf-8")
-        self.assertIn("version: 0.30.0\n", manifest)
+        minor = int(re.search(r"^version: 0\.(\d+)\.", manifest, re.M).group(1))
+        self.assertGreaterEqual(minor, 30)
         for name in M365_TOOLS:
             self.assertIn(f"  - {name}\n", manifest, name)
             self.assertIn(name, SCHEMAS)

@@ -88,6 +88,8 @@ Plugin nativo com as ferramentas do Prisma. Cada uma chama o `ai-gateway` (Supab
   4. **Teams.** `prisma_teams_transcricao` salva a transcrição da reunião (VTT, ou texto sem nomes quando o locatário bloqueia a atribuição de falas) e devolve `caminho`, para a ata pela skill `ata-de-reuniao` ou para `prisma_registrar_arquivo` com `kind` transcricao.
   5. **Conta.** `prisma_microsoft_conta` diz se a conta está conectada. Sem conexão ou com a conexão vencida, o gateway responde `m365_not_linked` ou `m365_reauth` com o link de Minha conta.
 
+- **Melhorias do assistente (P41d, plugin 0.31.0, 17/12/2026):** pedido de Iago. Só na DM e para quem tem a permissão de Auditoria (de fábrica, os Administradores); num canal, as duas ferramentas recusam sem chamar o gateway. `prisma_ver_melhorias` consulta o registro das sugestões do bot de melhorias (código `M-AAAAMMDD-n`, status, item do roadmap, ocorrências, nota e o link da mensagem na DM; filtros `status`, `desde` e `codigo`; até 100, das mais recentes; acima de 5, sem a evidência e com a proposta cortada em 200 caracteres). `prisma_atualizar_melhorias` marca o andamento de até 30 numa prévia com ✅ (`aprovada`, `no_roadmap` com o item, `concluida` ou `descartada`, e nota); voltar para `proposta` só tirando o ✅ da DM. O SOUL.md manda responder só com o que a ferramenta devolver.
+
   Anexo e transcrição usam prazo de 90 segundos no gateway (o padrão é 30). Conteúdo de e-mail, evento e transcrição volta marcado como dado de terceiros. Linhas novas no `SOUL.md`.
 
 - O autor vem do contexto da sessão do Hermes (`HERMES_SESSION_USER_ID`), nunca de argumento do LLM (spike S1).
@@ -267,10 +269,10 @@ Só esses trechos vão ao Haiku. Antes, o script corta cada trecho e tira menç�
 
 1. Antes de tudo, mesmo num dia sem casos, a rotina lê as registradas (`routine_improvements_open`) e confere o ✅ de Iago nas mensagens das propostas e aprovadas dos últimos 30 dias. Iago aprovou quando há um ✅ além do do bot. A mudança vai para `routine_sync_improvements`: proposta vira aprovada, e a retirada do ✅ desfaz só a aprovação feita assim. Mensagem apagada fica como está.
 2. O Haiku recebe as registradas (código, status, título e começo da proposta). Quando uma causa já está coberta, ele devolve o código em vez de repetir. A repetição só soma ocorrência: as que não foram descartadas aparecem no cabeçalho da DM ("Voltaram a aparecer"), e as que aguardam ✅ vão com o link da mensagem original.
-3. As novas são gravadas antes do envio (`routine_save_improvements`), e cada mensagem começa com o código (`**M-20261216-1 · título**`). Depois do envio, os IDs das mensagens e as repetições vão para o registro. Se o dia já estava registrado (reexecução), a DM não sai de novo.
+3. As novas são gravadas antes do envio (`routine_save_improvements`), e cada mensagem começa com o código (`**M-20261216-1 · título**`). Depois do envio, os IDs das mensagens e as repetições vão para o registro. Se o dia já estava registrado (reexecução), a DM não sai de novo. Desde a P41d, um dia que já tem melhorias registradas nem chama o Haiku, e assim a reexecução não soma as repetições de novo (com `--dry-run`, a simulação segue). O Haiku só vê as registradas de dias anteriores ao analisado. Limite: num dia sem melhoria nova (só repetições), nada fica registrado com a data dele, e uma reexecução ainda somaria as repetições de novo; para conferir um dia que já rodou, use só `--dry-run`.
 4. `--dry-run` lê o registro e confere o ✅, mas não grava nem envia nada.
 
-O andamento depois da aprovação (no roadmap, concluída, descartada) é marcado pelo assistente na DM, com prévia e ✅ (P41d).
+O andamento depois da aprovação (no roadmap, concluída, descartada) é marcado pelo assistente na DM, com prévia e ✅ (P41d: `prisma_ver_melhorias` e `prisma_atualizar_melhorias`, plugin 0.31.0).
 
 **Importação do histórico (uma vez).** `--job melhorias-importar --desde 2026-11-30` lê a DM do bot com Iago, do mais novo para o mais antigo, até a data. Registra as melhorias que o bot mandou antes da P41c, com o ✅ de cada uma. Guarda só as mensagens do próprio bot no formato do P20; o resto da conversa não é guardado nem logado. Dia já registrado é pulado, e um dia com dois cabeçalhos (reexecução) fica com o último. Com `--dry-run`, só conta.
 
