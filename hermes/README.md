@@ -263,11 +263,27 @@ Com `--job melhorias`, o mesmo script roda todo dia às **01:00 (America/Sao_Pau
 
 Só esses trechos vão ao Haiku. Antes, o script corta cada trecho e tira menções, IDs, e-mails e links. O Haiku agrupa os casos e propõe até 8 melhorias, e cada uma vai numa DM para Iago (`IMPROVEMENTS_DM_USER_ID`), sem trecho da conversa nem autor. Aprovar é reagir com ✅; nada é aplicado automaticamente. Sem casos, não há DM. O `#prisma-operacao` recebe uma linha com a contagem.
 
+**Registro (P41c).** Cada melhoria fica registrada no Prisma (tabela `ai_improvements`, pelo `ai-gateway` com o `ROUTINE_SECRET`) com um código `M-AAAAMMDD-n` (dia das conversas e posição na DM):
+
+1. Antes de tudo, mesmo num dia sem casos, a rotina lê as registradas (`routine_improvements_open`) e confere o ✅ de Iago nas mensagens das propostas e aprovadas dos últimos 30 dias. Iago aprovou quando há um ✅ além do do bot. A mudança vai para `routine_sync_improvements`: proposta vira aprovada, e a retirada do ✅ desfaz só a aprovação feita assim. Mensagem apagada fica como está.
+2. O Haiku recebe as registradas (código, status, título e começo da proposta). Quando uma causa já está coberta, ele devolve o código em vez de repetir. A repetição só soma ocorrência: as que não foram descartadas aparecem no cabeçalho da DM ("Voltaram a aparecer"), e as que aguardam ✅ vão com o link da mensagem original.
+3. As novas são gravadas antes do envio (`routine_save_improvements`), e cada mensagem começa com o código (`**M-20261216-1 · título**`). Depois do envio, os IDs das mensagens e as repetições vão para o registro. Se o dia já estava registrado (reexecução), a DM não sai de novo.
+4. `--dry-run` lê o registro e confere o ✅, mas não grava nem envia nada.
+
+O andamento depois da aprovação (no roadmap, concluída, descartada) é marcado pelo assistente na DM, com prévia e ✅ (P41d).
+
+**Importação do histórico (uma vez).** `--job melhorias-importar --desde 2026-11-30` lê a DM do bot com Iago, do mais novo para o mais antigo, até a data. Registra as melhorias que o bot mandou antes da P41c, com o ✅ de cada uma. Guarda só as mensagens do próprio bot no formato do P20; o resto da conversa não é guardado nem logado. Dia já registrado é pulado, e um dia com dois cabeçalhos (reexecução) fica com o último. Com `--dry-run`, só conta.
+
+```bash
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p Environment=IMPROVEMENTS_DM_USER_ID=1570233296648937472 \
+  -p ProtectSystem=strict /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job melhorias-importar --desde 2026-11-30 --dry-run
+```
+
 O serviço roda como root só com a capacidade `CAP_DAC_READ_SEARCH`, que lê a pasta 0700 do Hermes mas não escreve em arquivo de outro usuário. O uid 10000, dono da pasta, não tem entrada no `passwd` do host, então o systemd não consegue usá-lo. O sistema de arquivos inteiro fica só leitura (`ProtectSystem=strict`).
 
 ```bash
 sudo systemctl enable --now prisma-melhorias.timer    # liga o agendamento
-# simulação (imprime as melhorias, não envia), para um dia qualquer:
+# simulação (imprime as melhorias, não grava nem envia), para um dia qualquer:
 sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/prisma-routine.env -p CapabilityBoundingSet=CAP_DAC_READ_SEARCH -p ProtectSystem=strict \
   /usr/bin/python3 -I /opt/prisma-routine/prisma_routine.py --job melhorias --date 2026-11-30 --dry-run
 journalctl -u prisma-melhorias.service -n 50
