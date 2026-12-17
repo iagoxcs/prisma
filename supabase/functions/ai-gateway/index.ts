@@ -26,6 +26,10 @@
 // P54e (m365-agenda.ts): criar, alterar, cancelar e responder eventos pela mesma prévia com ✅ (propose/commit),
 // com project_id nulo. O propose resolve participantes e lê o evento com o token da pessoa; o commit envia ao Graph
 // exatamente o que a prévia mostrou.
+// P41b (improvements.ts): registro das melhorias do bot P20 em ai_improvements. A rotina grava as melhorias do dia
+// (routine_save_improvements), lê as registradas (routine_improvements_open) e sincroniza mensagens, o ✅ de Iago e as
+// repetições (routine_sync_improvements). O assistente lista (list_improvements) e muda o andamento em lote com a
+// mesma prévia e ✅ (update_improvements), sempre com a sessão da pessoa: a RLS exige audit.view.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { embeddedName, labelFromEmbed, projectLabel, withAssigneeNames } from "./labels.ts";
 import { ARCHIVED_MSG, isArchivedError, isArchivedRow } from "./archive.ts";
@@ -35,6 +39,23 @@ import { groupMovement, type MovementProject, type MovementRow, periodBounds } f
 import { discordIdOf, groupWeekTasks, parseWeekRange, type WeekTaskRow, WeekError } from "./week.ts";
 import { aggregateUsage, parseRange, parseUsageRows, todayBrt, type UsageRow, UsageError, type UsageSource } from "./usage.ts";
 import { codedRef, parseTaskCode } from "./code.ts";
+import {
+  type CurrentRow,
+  describeUpdate,
+  ImprovementError,
+  type ImprovementParams,
+  type ImprovementRow,
+  LIST_LIMIT,
+  listView,
+  OPEN_LIMIT,
+  parseListArgs,
+  parseSaveArgs,
+  parseSyncArgs,
+  pendingCutoff,
+  saveRows,
+  updateChanges,
+  validateUpdate,
+} from "./improvements.ts";
 import { accessTokenFor, M365Error, m365Config } from "../_shared/m365.ts";
 import { M365_TOOLS, M365ArgError, m365Loggable, type M365Tool, runM365Read } from "./m365.ts";
 import {
@@ -55,9 +76,10 @@ const EXCERPT = 2000;
 // list_members (F3): id, nome e papel de quem está no projeto, para o LLM trocar o nome da ata por assignee_id.
 // search_users (onda 11): pessoa interna ativa pelo nome, para definir o responsável sem depender do projeto.
 // get_context_entry e list_context_entries (P38): registro de Contexto inteiro, em páginas, e os registros do projeto.
+// list_improvements (P41b): melhorias do bot P20, só para quem tem audit.view.
 const TOOLS = [
   "list_projects", "list_tasks", "get_task", "list_members", "search_users", "search_context", "search_knowledge",
-  "get_context_entry", "list_context_entries",
+  "get_context_entry", "list_context_entries", "list_improvements",
 ] as const;
 // whoami (Etapa 6): só confirma que o autor está vinculado a um perfil ativo e interno, sem abrir sessão.
 // O plugin consulta antes de enviar um áudio ao provedor de transcrição.
@@ -71,6 +93,9 @@ const ROUTINE_TOOLS = [
   "routine_usage_summary",
   "routine_week_tasks",
   "routine_project_movement",
+  "routine_improvements_open",
+  "routine_save_improvements",
+  "routine_sync_improvements",
 ] as const;
 type Tool = (typeof TOOLS)[number];
 type Args = Record<string, unknown>;
@@ -144,6 +169,33 @@ function contextArg<T>(parse: () => T): T {
   } catch (e) {
     if (e instanceof ContextArgError) throw new GatewayError(400, "invalid_args", e.message);
     throw e;
+  }
+}
+
+// Argumentos e prévias de improvements.ts (P41b): a recusa vira invalid_args, ou not_found quando a melhoria não existe
+// ou a pessoa não a enxerga.
+function improvementArg<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch (e) {
+    if (e instanceof ImprovementError) {
+      throw e.message.startsWith("Melhoria não encontrada")
+        ? new GatewayError(404, "not_found", e.message)
+        : new GatewayError(400, "invalid_args", e.message);
+    }
+    throw e;
+  }
+}
+
+const IMPROVEMENT_COLS =
+  "code, day, title, category, proposal, evidence, occurrences, last_seen_on, status, roadmap_item, status_note, approved_at, discord_channel_id, discord_message_id";
+
+// Guarda de UX: quem não tem audit.view recebe a recusa clara em vez de uma lista vazia. A RLS é quem decide.
+async function requireAuditView(db: SupabaseClient): Promise<void> {
+  const { data, error } = await db.rpc("role_can", { perm: "audit.view" });
+  if (error) throw error;
+  if (data !== true) {
+    throw new GatewayError(403, "forbidden", "As melhorias do assistente só aparecem para quem tem a permissão de Auditoria no Prisma.");
   }
 }
 
@@ -298,6 +350,23 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
       if (error) throw error;
       return (data ?? []).map((r) => ({ ...r, body: cut(r.body) }));
     }
+    case "list_improvements": {
+      // P41b: com a sessão da pessoa; a RLS de ai_improvements exige audit.view.
+      const f = improvementArg(() => parseListArgs(args));
+      await requireAuditView(db);
+      let q = db
+        .from("ai_improvements")
+        .select(IMPROVEMENT_COLS)
+        .order("day", { ascending: false })
+        .order("position")
+        .limit(LIST_LIMIT);
+      if (f.status) q = q.eq("status", f.status);
+      if (f.since) q = q.gte("day", f.since);
+      if (f.code) q = q.eq("code", f.code);
+      const { data, error } = await q;
+      if (error) throw error;
+      return ((data ?? []) as ImprovementRow[]).map(listView);
+    }
   }
 }
 
@@ -310,7 +379,12 @@ async function runTool(db: SupabaseClient, tool: Tool, args: Args): Promise<unkn
 // que a pessoa organizou sai da agenda dela para os Itens Excluídos do Outlook (recuperável), sempre com o ✅.
 // ---------------------------------------------------------------------------------------------------------
 
-const ACTIONS = ["create_task", "create_tasks", "update_task", "add_comment", "add_context_entry", "attach_file", "create_personal_task"] as const;
+const ACTIONS = [
+  "create_task", "create_tasks", "update_task", "add_comment", "add_context_entry", "attach_file", "create_personal_task",
+  "update_improvements",
+] as const;
+// update_improvements (P41b): andamento de até 30 melhorias do bot P20 (status, item do roadmap, nota) numa prévia só.
+// Prévia e execução com a sessão da pessoa: a RLS e o grant por coluna de ai_improvements decidem.
 // create_personal_task (onda 11): tarefa em Minhas Tarefas (personal_tasks) do próprio autor. A RLS da tabela
 // só deixa gravar com owner_id = auth.uid(), e o default da coluna preenche o dono.
 // create_tasks (F3): lote de tarefas de uma ata ou transcrição, numa única prévia e num único ✅. Cada item
@@ -324,7 +398,9 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 type Action = (typeof ACTIONS)[number];
 type Params = Record<string, string | null>;
 type BatchParams = { project_id: string; tasks: Params[] };
-type AnyParams = Params | BatchParams;
+type AnyParams = Params | BatchParams | ImprovementParams;
+// Ações com prévia e execução próprias, fora de validateOne, describeOne e execute.
+type SingleAction = Exclude<Action, "create_tasks" | "update_improvements">;
 
 const TASK_STATUS = ["todo", "doing", "done"] as const;
 const TASK_STATUS_LABEL: Record<string, string> = { todo: "A Fazer", doing: "Fazendo", done: "Feito" };
@@ -373,6 +449,7 @@ function required(raw: Args, name: string, kind: "uuid" | "date" | "status" | "k
 // Lote: só project_id e tasks (1 a BATCH_MAX itens). Cada item é validado como create_task no mesmo projeto;
 // o erro aponta o número do item.
 function validateAction(action: string, raw: Args): AnyParams {
+  if (action === "update_improvements") return improvementArg(() => validateUpdate(raw));
   if (action !== "create_tasks") return validateOne(action, raw);
   const extra = Object.keys(raw).filter((k) => k !== "project_id" && k !== "tasks");
   if (extra.length) throw new GatewayError(400, "invalid_args", `Campos não permitidos: ${extra.join(", ")}.`);
@@ -402,8 +479,10 @@ function validateAction(action: string, raw: Args): AnyParams {
 
 // Só os parâmetros conhecidos de cada ação passam; qualquer outro é recusado.
 function validateOne(action: string, raw: Args): Params {
-  if (action === "create_tasks") throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
-  const allowed: Record<Exclude<Action, "create_tasks">, readonly string[]> = {
+  if (action === "create_tasks" || action === "update_improvements") {
+    throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
+  }
+  const allowed: Record<SingleAction, readonly string[]> = {
     create_task: ["project_id", "title", "description", "status", "assignee_id", "start_date", "due_date", "category_id"],
     update_task: ["task_id", ...UPDATE_FIELDS],
     add_comment: ["task_id", "body"],
@@ -414,7 +493,7 @@ function validateOne(action: string, raw: Args): Params {
   if (!(ACTIONS as readonly string[]).includes(action)) {
     throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
   }
-  const extra = Object.keys(raw).filter((k) => !allowed[action as Exclude<Action, "create_tasks">].includes(k));
+  const extra = Object.keys(raw).filter((k) => !allowed[action as SingleAction].includes(k));
   if (extra.length) throw new GatewayError(400, "invalid_args", `Campos não permitidos: ${extra.join(", ")}.`);
 
   const p: Params = {};
@@ -527,7 +606,44 @@ async function categoryName(db: SupabaseClient, id: string, projectId: string): 
 // gravado, uma linha por campo. Lida com a sessão do usuário: se ele não enxerga o projeto ou a tarefa, a
 // proposta já é recusada aqui.
 async function describe(db: SupabaseClient, action: Action, p: AnyParams): Promise<{ summary: string; project_id: string | null }> {
+  if (action === "update_improvements") return { summary: await describeImprovements(db, p as ImprovementParams), project_id: null };
   return action === "create_tasks" ? describeBatch(db, p as BatchParams) : describeOne(db, action, p as Params);
+}
+
+// P41b: lê com a sessão da pessoa as melhorias do pedido; código que ela não enxerga é recusado já na prévia.
+async function describeImprovements(db: SupabaseClient, p: ImprovementParams): Promise<string> {
+  await requireAuditView(db);
+  const { data, error } = await db
+    .from("ai_improvements")
+    .select("code, title, status, roadmap_item")
+    .in("code", p.items.map((it) => it.code));
+  if (error) throw error;
+  const current = new Map(((data ?? []) as CurrentRow[]).map((r) => [r.code, r]));
+  return improvementArg(() => describeUpdate(p.items, current));
+}
+
+// P41b: um update por melhoria, na ordem da prévia, com a sessão da pessoa. Não é atômico: se uma falhar, a
+// mensagem diz quais já foram gravadas.
+async function executeImprovements(db: SupabaseClient, p: ImprovementParams): Promise<string[]> {
+  const done: string[] = [];
+  for (const it of p.items) {
+    const { data, error } = await db.from("ai_improvements").update(updateChanges(it)).eq("code", it.code).select("code");
+    const failure = error
+      ? writeError(error) ?? new GatewayError(500, "internal", "Erro ao gravar.")
+      : !data?.length
+      ? new GatewayError(403, "forbidden", "Você não tem permissão para mudar esta melhoria.")
+      : null;
+    if (failure) {
+      if (error && !writeError(error)) console.error(`ai-gateway: update_improvements falhou (${error.code ?? "sem código"})`);
+      throw new GatewayError(
+        failure.status,
+        failure.code,
+        `${it.code}: ${failure.message} Já atualizadas: ${done.length ? done.join(", ") : "nenhuma"}.`,
+      );
+    }
+    done.push(it.code);
+  }
+  return done;
 }
 
 // Prévia do lote: uma linha curta por tarefa (o plugin cuida do limite de tamanho da mensagem no Discord).
@@ -624,6 +740,7 @@ async function describeOne(db: SupabaseClient, action: Action, p: Params): Promi
       return { project_id: null, summary: lines(`Criar a tarefa pessoal ${quote(p.title!, 300)} em Minhas Tarefas`, extra) };
     }
     case "create_tasks":
+    case "update_improvements":
       throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
   }
 }
@@ -783,6 +900,7 @@ async function execute(db: SupabaseClient, userId: string, action: Action, p: Pa
       return { id: data!.id };
     }
     case "create_tasks":
+    case "update_improvements":
       throw new GatewayError(400, "invalid_args", "Ação de escrita não permitida.");
   }
 }
@@ -883,9 +1001,88 @@ async function recordUsage(db: SupabaseClient, rows: UsageRow[]): Promise<void> 
   }
 }
 
+const IMPROVEMENT_ROUTINE_TOOLS = ["routine_improvements_open", "routine_save_improvements", "routine_sync_improvements"] as const;
+
+// P41b: melhorias do bot P20 (ai_improvements), só pelo service_role.
+// - open: as registradas que a rotina mostra ao LLM para não repetir (aprovadas, no roadmap e descartadas, de qualquer
+//   dia; propostas dos últimos 30 dias) e as que sincronizam o ✅ (propostas e aprovadas com mensagem).
+// - save: as melhorias de um dia, com o código pela posição; dia já registrado é recusado (day_exists), para a
+//   rotina não mandar a DM duas vezes.
+// - sync: ids das mensagens postadas (uma vez), o ✅ de Iago (só proposta ↔ aprovada; a aprovação feita por uma
+//   pessoa pelo assistente não é desfeita) e as repetições (soma ocorrências e avança a última vez vista).
+async function runImprovementsTool(db: SupabaseClient, tool: string, args: Args): Promise<unknown[] | Record<string, unknown>> {
+  const today = todayBrt();
+  if (tool === "routine_improvements_open") {
+    const { data, error } = await db
+      .from("ai_improvements")
+      .select("code, day, title, proposal, status, roadmap_item, occurrences, discord_channel_id, discord_message_id")
+      .or(`status.in.(aprovada,no_roadmap,descartada),and(status.eq.proposta,day.gte.${pendingCutoff(today)})`)
+      .order("day", { ascending: false })
+      .order("position")
+      .limit(OPEN_LIMIT);
+    if (error) throw error;
+    return data ?? [];
+  }
+
+  if (tool === "routine_save_improvements") {
+    const a = improvementArg(() => parseSaveArgs(args, today));
+    const { count, error: cErr } = await db
+      .from("ai_improvements")
+      .select("id", { count: "exact", head: true })
+      .eq("day", a.day);
+    if (cErr) throw cErr;
+    if (count) throw new GatewayError(409, "day_exists", "As melhorias deste dia já foram registradas.");
+    const { data, error } = await db.from("ai_improvements").insert(saveRows(a, new Date().toISOString())).select("code, position");
+    if (error?.code === "23505") throw new GatewayError(409, "day_exists", "As melhorias deste dia já foram registradas.");
+    if (error) throw error;
+    return { created: true, codes: (data ?? []).sort((x, y) => x.position - y.position).map((r) => r.code as string) };
+  }
+
+  // routine_sync_improvements
+  const s = improvementArg(() => parseSyncArgs(args, today));
+  let posted = 0, approved = 0, unapproved = 0, repeated = 0;
+  for (const p of s.posted) {
+    const { data, error } = await db
+      .from("ai_improvements")
+      .update({ discord_channel_id: p.channel_id, discord_message_id: p.message_id })
+      .eq("code", p.code)
+      .is("discord_message_id", null)
+      .select("code");
+    if (error) throw error;
+    posted += data?.length ?? 0;
+  }
+  for (const a of s.approvals) {
+    const q = db.from("ai_improvements").update({ status: a.approved ? "aprovada" : "proposta" }).eq("code", a.code);
+    const { data, error } = a.approved
+      ? await q.eq("status", "proposta").select("code")
+      : await q.eq("status", "aprovada").is("updated_by", null).select("code");
+    if (error) throw error;
+    if (a.approved) approved += data?.length ?? 0;
+    else unapproved += data?.length ?? 0;
+  }
+  for (const r of s.repeats) {
+    const { data: cur, error: rErr } = await db
+      .from("ai_improvements").select("occurrences, last_seen_on").eq("code", r.code).maybeSingle();
+    if (rErr) throw rErr;
+    if (!cur) continue;
+    const { error } = await db
+      .from("ai_improvements")
+      .update({
+        occurrences: Math.min((cur.occurrences as number) + r.occurrences, 1_000_000),
+        last_seen_on: r.day > (cur.last_seen_on as string) ? r.day : cur.last_seen_on,
+      })
+      .eq("code", r.code);
+    if (error) throw error;
+    repeated++;
+  }
+  return { created: false, posted, approved, unapproved, repeated };
+}
+
 // Operações da rotina. Escrita só em project_context_entries (kind 'discord'), idempotente por projeto e
-// source_ref, e nos contadores de uso da própria rotina (source 'rotina').
+// source_ref, nos contadores de uso da própria rotina (source 'rotina') e em ai_improvements (P41b).
 async function runRoutineTool(db: SupabaseClient, tool: string, args: Args): Promise<unknown[] | Record<string, unknown>> {
+  if ((IMPROVEMENT_ROUTINE_TOOLS as readonly string[]).includes(tool)) return runImprovementsTool(db, tool, args);
+
   if (tool === "routine_record_usage") {
     const rows = usageRowsArg(args, ["rotina"]);
     await recordUsage(db, rows);
@@ -1094,7 +1291,14 @@ async function handleRoutine(req: Request, given: string): Promise<Response> {
   const projectArg = typeof args.project_id === "string" && UUID_RE.test(args.project_id) ? args.project_id : null;
   // O corpo do resumo não vai para o log (até 500 mil caracteres): só o tamanho.
   const { body: summary, ...rest } = args;
-  const logged = typeof summary === "string" ? { ...rest, body_chars: summary.length } : rest;
+  const logged: Args = typeof summary === "string" ? { ...rest, body_chars: summary.length } : { ...rest };
+  // P41b: as listas das melhorias (textos e IDs do Discord) vão para o log só como contagem.
+  for (const k of ["items", "posted", "approvals", "repeats"]) {
+    if (Array.isArray(logged[k])) {
+      logged[`${k}_count`] = (logged[k] as unknown[]).length;
+      delete logged[k];
+    }
+  }
 
   const audit = async (status: Status, result: Record<string, unknown>) => {
     const { error } = await service.from("ai_actions_log").insert({
@@ -1119,7 +1323,9 @@ async function handleRoutine(req: Request, given: string): Promise<Response> {
   try {
     const data = await runRoutineTool(service, tool, args);
     const n = Array.isArray(data) ? data.length : 1;
-    await audit("executed", Array.isArray(data) ? { count: n } : { count: n, created: data.created });
+    // Contagens numéricas da resposta (P41b: posted, approved, unapproved, repeated) também vão para o log.
+    const counts = Array.isArray(data) ? {} : Object.fromEntries(Object.entries(data).filter(([, v]) => typeof v === "number"));
+    await audit("executed", Array.isArray(data) ? { count: n } : { count: n, created: data.created, ...counts });
     return json({ ok: true, tool, count: n, data });
   } catch (e) {
     if (e instanceof GatewayError) {
@@ -1495,6 +1701,11 @@ Deno.serve(async (req) => {
         const done = await executeM365Action(token, input.params as M365Op, pendingId);
         await audit("executed", { pending_id: pendingId, entity_id: done.id });
         return json({ ok: true, tool, data: { pending_id: pendingId, action: input.action, ...done, summary: input.summary } });
+      }
+      if (input.action === "update_improvements") {
+        const updated = await executeImprovements(await openSession(), input.params as ImprovementParams);
+        await audit("executed", { pending_id: pendingId, codes: updated });
+        return json({ ok: true, tool, data: { pending_id: pendingId, action: input.action, codes: updated, summary: input.summary } });
       }
       if (input.action === "create_tasks") {
         const { ids, codes } = await executeBatch(await openSession(), userId!, input.params as BatchParams);
