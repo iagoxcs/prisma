@@ -990,7 +990,16 @@ def run_improvements(day: date, dry_run: bool) -> int:
         notify([f"{label}: {len(conversations)} conversa(s), nenhum caso para analisar.{sync_line}"])
         return 0
 
-    items, repeats = propose_improvements(cases, day, registered)
+    # P41d: dia com melhorias registradas já rodou. Sem esta guarda, uma reexecução em que o Haiku só devolve
+    # repetições não bateria no 409 do save: somaria as ocorrências de novo e mandaria outro cabeçalho.
+    if any(str(r.get("day") or "") == day.isoformat() for r in registered):
+        if not dry_run:
+            notify([f"{label}: as melhorias deste dia já estavam registradas; nada foi enviado de novo.{sync_line}"])
+            return 0
+        print(f"melhorias {day.isoformat()}: dia já registrado (de verdade, nada seria enviado)")
+    # Repetição só de melhoria de dia anterior: rodando um dia antigo, as dos dias seguintes ficam de fora.
+    prior = [r for r in registered if str(r.get("day") or "") < day.isoformat()]
+    items, repeats = propose_improvements(cases, day, prior)
     by_code = {r["code"]: r for r in registered}
     repeat_rows = [by_code[r["code"]] for r in repeats]
     # Descartadas que voltam só somam ocorrência; as demais aparecem no cabeçalho da DM.

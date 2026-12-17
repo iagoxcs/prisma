@@ -138,7 +138,7 @@ class FakeGateway:
         return [a for t, a in self.calls if t == tool]
 
 
-def reg(code, status, day="2026-12-10", msg=None, item=None):
+def reg(code, status, day="2026-11-20", msg=None, item=None):
     return {"code": code, "day": day, "title": f"Título {code}", "proposal": "Proposta.", "status": status,
             "roadmap_item": item, "occurrences": 1, "discord_channel_id": DM if msg else None, "discord_message_id": msg}
 
@@ -235,6 +235,34 @@ class ImprovementsTests(unittest.TestCase):
         send.assert_not_called()
         self.assertNotIn("routine_sync_improvements", gw.tools())
         self.assertIn("já estavam registradas", notify.call_args.args[0][0])
+
+    def test_rerun_of_a_registered_day_skips_llm_repeats_and_dm(self):
+        # P41d: a reexecução em que o Haiku só devolveria repetições não soma ocorrências de novo.
+        gw = FakeGateway([reg("M-20261130-1", "proposta", day="2026-11-30"), reg("M-20261120-1", "aprovada")])
+        reply = json.dumps({"melhorias": [{"registrada": "M-20261120-1", "ocorrencias": 2}]})
+        llm, send, notify = self.run_job(gw, reply=reply)
+        llm.assert_not_called()
+        send.assert_not_called()
+        self.assertEqual(gw.tools(), ["routine_improvements_open"])
+        self.assertIn("nada foi enviado de novo", notify.call_args.args[0][0])
+
+    def test_rerun_in_dry_run_still_simulates(self):
+        gw = FakeGateway([reg("M-20261130-1", "proposta", day="2026-11-30")])
+        llm, send, _ = self.run_job(gw, dry_run=True)
+        llm.assert_called_once()
+        send.assert_not_called()
+        self.assertEqual(gw.tools(), ["routine_improvements_open"])
+
+    def test_only_earlier_days_go_to_the_llm(self):
+        gw = FakeGateway([reg("M-20261201-1", "proposta", day="2026-12-01"), reg("M-20261120-1", "aprovada")])
+        reply = json.dumps({"melhorias": [{"registrada": "M-20261201-1", "ocorrencias": 1},
+                                          {"registrada": "M-20261120-1", "ocorrencias": 1}]})
+        llm, _, _ = self.run_job(gw, reply=reply)
+        prompt = llm.call_args.args[1]
+        self.assertIn("M-20261120-1", prompt)
+        self.assertNotIn("M-20261201-1", prompt)
+        sync = gw.args("routine_sync_improvements")[-1]
+        self.assertEqual([x["code"] for x in sync["repeats"]], ["M-20261120-1"])
 
     def test_dry_run_reads_but_writes_nothing(self):
         gw = FakeGateway([reg("M-20261210-2", "proposta", day=(datetime.now(r.TZ).date() - timedelta(days=2)).isoformat(),
