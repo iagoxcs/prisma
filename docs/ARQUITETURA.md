@@ -95,6 +95,10 @@ Edge Function `supabase/functions/ai-gateway`, chamada só pelo plugin do Hermes
 - O router da Hostinger não tem API de uso, então o custo é estimado por contagem de tokens. `ai_usage_daily` guarda chamadas e tokens (entrada, saída, leitura e escrita de cache) por dia (America/Sao_Paulo), fonte (`bot`, `transcricao`, `rotina`) e modelo. Leitura com `audit.view`; escrita só pelo `service_role`, com `record_ai_usage` (soma atômica).
 - O plugin envia os tokens do bot e da transcrição com `record_usage` no ai-gateway (sem usuário, autenticada pelo `x-hermes-secret`, como `resume_previews`). A rotina grava os próprios tokens com `routine_record_usage` e lê o resumo do período com `routine_usage_summary` (até 62 dias). As linhas são validadas em `supabase/functions/ai-gateway/usage.ts`: até 50 por chamada, dia entre hoje−7 e hoje, contadores inteiros de 0 a 1 bilhão e o plugin não grava como `rotina`. O banco guarda só tokens; o custo em US$ sai da tabela de preços da rotina na hora do relatório.
 
+### Registro das melhorias do bot (P41, 17/12/2026)
+- `ai_improvements` guarda cada melhoria proposta pelo bot de melhorias (P20, rotina `--job melhorias`): código `M-AAAAMMDD-n` (dia das conversas analisadas e posição na DM), título, categoria, proposta, evidência, ocorrências, última vez vista, status, item do roadmap, nota, data da aprovação e a mensagem da DM. Status: `proposta` (aguarda o ✅ de Iago) → `aprovada` → `no_roadmap` (com `roadmap_item`, ex.: P63) → `concluida`, ou `descartada`.
+- Escrita da rotina só pelo `service_role` (ai-gateway): grava as propostas, sincroniza o ✅ de Iago (só `proposta` ↔ `aprovada`) e soma as repetições. Leitura e andamento com `audit.view`, pelo assistente na DM com prévia e ✅; o usuário só muda `status`, `roadmap_item` e `status_note` (grant por coluna) e não volta uma melhoria para `proposta` (trigger). Sem exclusão.
+
 ### Arquivos no assistente (13/11/2026)
 - Leitura (`prisma_ler_arquivo`): só arquivos dentro do cache de documentos do Hermes (`/opt/data/cache/documents`, onde o adaptador do Discord grava os anexos da DM). Caminho fora dele ou link simbólico é recusado. TXT (UTF-8, UTF-16 ou Windows-1252), MD, CSV, JSON, VTT/SRT, PDF (pypdf), DOCX (python-docx), XLSX (openpyxl), PPTX (python-pptx), ODT/ODS/ODP e RTF (lxml e leitor próprio), EML (biblioteca padrão, com anexos), HTML (lxml, sem scripts), BPMN (lxml sem entidades externas) e .zip (lido em memória, nunca extraído em disco; até 300 arquivos, 100 MB descompactados, taxa de compressão até 200:1 e 3 níveis de aninhamento). O texto volta marcado como dado, não instrução.
 - Geração (`prisma_gerar_arquivo`): TXT, MD, HTML, DOCX, PDF (reportlab), XLSX e BPMN 2.0 com diagrama e layout automático. O arquivo vai direto na DM (upload REST) e não grava nada no Prisma, então não pede prévia.
@@ -204,7 +208,7 @@ Onde cada capacidade age no banco:
 - Acompanhamento: `project_context_entries` (`context.view`/`context.edit`), `project_updates` (`updates.view`/`updates.create`; editar e excluir com `project.manage_all`), `reports` (`reports.view`/`reports.create`; portfólio exige `project.view_all`; excluir com `project.manage_all`), `activity_log` do projeto (`activity.view`).
 - Módulos: views de indicadores (`indicators.view`), `profiles` e fotos (`people.view_all`, senão colegas de projeto), `knowledge_*` (`knowledge.view` para publicados, `knowledge.manage` para tudo), `profile_by_discord_id` (`assistant.use`). `documents.view` é só a página Documentos (os anexos seguem `can_see_task`).
 - Clientes: `clients_*` (`clients.view`, `clients.manage`, `clients.delete`).
-- Administração: `app_settings_update` (`settings.manage`), `admin_update_profile[_details]` e `admin-users` (`users.manage`), `role_permissions_update` (`permissions.manage`), `activity_log` inteiro, `ai_actions_log` de outros e `ai_usage_daily` (`audit.view`).
+- Administração: `app_settings_update` (`settings.manage`), `admin_update_profile[_details]` e `admin-users` (`users.manage`), `role_permissions_update` (`permissions.manage`), `activity_log` inteiro, `ai_actions_log` de outros, `ai_usage_daily` e `ai_improvements` (`audit.view`; nesta, também o andamento).
 - `notify_comment` só avisa de comentário interno quem tem `comments.internal` (`role_allows`).
 - Alertas de vencimento de contrato (P51): `generate_contract_expiry_notifications` (cron `prisma-contract-expiry`, 08:00) avisa quem tem `alerts.contract_expiry` (`role_allows`), em todos os projetos com prazo final, aos 90, 60, 45 e 30 dias; o e-mail sai pelo `deadline-emails`.
 
@@ -214,6 +218,7 @@ Pontos de atenção:
 - `profiles`: usuários só editam `name`/`job_title` (grant por coluna). Perfil/ativação: `admin_update_profile()`.
 - `notifications`: usuário só altera `read`; criação por triggers (`notify_task_assigned`, `notify_comment`) e pelas funções do `pg_cron` (prazos, tarefas sem prazo, vencimento de contrato).
 - `ai_actions_log`: escrito pela Edge Function com `service_role`; usuário lê só o próprio, quem tem `audit.view` lê tudo.
+- `ai_improvements`: só o `service_role` insere; quem tem `audit.view` lê e muda só `status`, `roadmap_item` e `status_note`; ninguém apaga.
 - `activity_log`: trigger genérico (`log_activity`) em projects, tasks e project_members; sem policy de escrita.
 - `reports`: imutável (sem UPDATE) e versionado por trigger; portfólio (`project_id is null`) só com `project.view_all`.
 - Storage: caminho `{project_id}/{task_id}/{arquivo}`; a policy do objeto herda `can_see_task`.
