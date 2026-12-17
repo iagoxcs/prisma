@@ -20,7 +20,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { CalendarDays, GripVertical, ListChecks, Plus, X } from "lucide-react";
 import { LinkedText, TextLinks } from "@/components/linked-text";
-import { BodyPortal, boardCollision, ColumnTitle, columnClass, EmptyColumn, noShift, placeInColumn } from "@/components/project/kanban";
+import { BodyPortal, boardCollision, CardDescription, ColumnTitle, columnClass, EmptyColumn, noShift, placeInColumn } from "@/components/project/kanban";
 import { columnOrder } from "@/lib/board";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -373,6 +373,7 @@ function TaskCard({
   const body = (
     <>
       <span className={cn("text-[0.9375rem] font-medium", status === "done" && "text-muted-foreground")}>{t.title}</span>
+      {t.notes?.trim() && <CardDescription text={t.notes} />}
       {t.due_date &&
         (overdue ? (
           <span className={cn("num rounded-md px-2.5 py-0.5 text-xs whitespace-nowrap self-start", OVERDUE_BADGE)}>vencida {shortDate(t.due_date)}</span>

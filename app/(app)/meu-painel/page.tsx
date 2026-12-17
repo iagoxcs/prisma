@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { getSupabase } from "@/lib/supabase/client";
@@ -15,7 +15,6 @@ import { SkeletonList } from "@/components/ui/skeleton";
 import { projectLabel, shortDate } from "@/lib/format";
 import { OVERDUE_BADGE } from "@/lib/theme/status";
 import { cn } from "@/lib/utils";
-import { useStoredFlag } from "@/lib/use-stored-flag";
 import { inScope, useProjectScope, waitScope } from "@/lib/use-project-scope";
 
 type MyTask = Pick<Task, "id" | "project_id" | "title" | "due_date"> & { projects: { name: string; clients: { name: string } | null } | null };
@@ -63,9 +62,10 @@ function Kpi({ label, value, loading, error, warn }: { label: string; value: num
   );
 }
 
-// Seção recolhível do painel: o título é o botão; a escolha fica guardada no navegador.
-function Section({ id, title, count, children }: { id: string; title: string; count?: number | null; children: ReactNode }) {
-  const [closed, setClosed] = useStoredFlag(`prisma.painel.${id}.recolhida`);
+// Seção recolhível do painel: o título é o botão. Vem sempre recolhida (P60, decisão de Iago em 16/12/2026):
+// abre só na visita em que a pessoa clica, sem guardar a escolha no navegador.
+function Section({ title, count, children }: { title: string; count?: number | null; children: ReactNode }) {
+  const [closed, setClosed] = useState(true);
   const bodyId = useId();
   return (
     <section className="space-y-4">
@@ -169,7 +169,7 @@ export default function DashboardPage() {
         <ErrorState what="a contagem de projetos" detail={projects.error} onRetry={projects.reload} />
       )}
 
-      <Section id="projetos" title="Minhas Tarefas - Projetos" count={tasks.loading || tasks.error ? null : rows.length}>
+      <Section title="Minhas Tarefas - Projetos" count={tasks.loading || tasks.error ? null : rows.length}>
         {tasks.loading ? (
           <SkeletonList variant="card" count={2} label="Carregando suas tarefas…" />
         ) : tasks.error ? (
@@ -224,7 +224,7 @@ export default function DashboardPage() {
         )}
       </Section>
 
-      <Section id="pessoais" title="Minhas Tarefas" count={personal.data ? personal.data.filter((t) => t.status !== "done").length : null}>
+      <Section title="Minhas Tarefas" count={personal.data ? personal.data.filter((t) => t.status !== "done").length : null}>
         {personal.loading ? (
           <SkeletonList variant="card" count={2} label="Carregando suas tarefas pessoais…" />
         ) : personal.error ? (

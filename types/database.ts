@@ -97,6 +97,80 @@ export type Database = {
           },
         ]
       }
+      ai_improvements: {
+        Row: {
+          approved_at: string | null
+          category: string
+          code: string
+          created_at: string
+          day: string
+          discord_channel_id: string | null
+          discord_message_id: string | null
+          evidence: string | null
+          id: string
+          last_seen_on: string
+          occurrences: number
+          position: number
+          proposal: string
+          roadmap_item: string | null
+          status: string
+          status_note: string | null
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          approved_at?: string | null
+          category: string
+          code: string
+          created_at?: string
+          day: string
+          discord_channel_id?: string | null
+          discord_message_id?: string | null
+          evidence?: string | null
+          id?: string
+          last_seen_on: string
+          occurrences?: number
+          position: number
+          proposal: string
+          roadmap_item?: string | null
+          status?: string
+          status_note?: string | null
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          approved_at?: string | null
+          category?: string
+          code?: string
+          created_at?: string
+          day?: string
+          discord_channel_id?: string | null
+          discord_message_id?: string | null
+          evidence?: string | null
+          id?: string
+          last_seen_on?: string
+          occurrences?: number
+          position?: number
+          proposal?: string
+          roadmap_item?: string | null
+          status?: string
+          status_note?: string | null
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_improvements_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_pending_actions: {
         Row: {
           attempts: number

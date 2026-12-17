@@ -22,7 +22,7 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDownUp, CalendarDays, GripVertical, Plus, Repeat } from "lucide-react";
+import { ArrowDownUp, CalendarDays, GripVertical, ListTree, Plus, Repeat } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { TaskImport } from "@/components/project/task-import";
@@ -36,6 +36,7 @@ import { categoryColor, OVERDUE_BADGE, TASK_STATUS_DOT } from "@/lib/theme/statu
 import { MSG_ERROR, SEGMENT_ITEM, SELECT_CLASS } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { columnOrder } from "@/lib/board";
+import { childrenByParent, isRoot, subtaskProgress } from "@/lib/subtasks";
 import { BOARD_STATUSES, isOpenTask, TASK_STATUS_LABEL, todayISO, type Category, type Person, type Task, type TaskStatus } from "@/types/domain";
 import { Select } from "@/components/ui/select";
 
@@ -99,6 +100,11 @@ export function ColumnTitle({ status, count }: { status: TaskStatus; count: numb
       {status === "done" && <p className="text-xs text-muted-foreground">Conclusão mais recente primeiro</p>}
     </div>
   );
+}
+
+// Descrição no card (P59), também usada nas Minhas Tarefas: até 3 linhas, preservando as quebras.
+export function CardDescription({ text }: { text: string }) {
+  return <span className="line-clamp-3 text-[0.8125rem] whitespace-pre-line wrap-anywhere text-muted-foreground">{text.trim()}</span>;
 }
 
 // Toque fica com o TouchSensor (com atraso); o PointerSensor atende mouse e caneta.
@@ -236,6 +242,10 @@ export function Kanban({
 
   const base = override && (activeId || override.saving || tasks === override.until) ? override.items : tasks;
   const byId = useMemo(() => new Map(base.map((t) => [t.id, t])), [base]);
+  // Subtarefas (P62) não viram card: aparecem dentro do card da mãe.
+  const ids = useMemo(() => new Set(base.map((t) => t.id)), [base]);
+  const kids = useMemo(() => childrenByParent(base), [base]);
+  const rootCount = useMemo(() => base.filter((t) => isRoot(t, ids)).length, [base, ids]);
   const matches = (t: Task) =>
     (!filterAssignee || t.assignee_id === filterAssignee) &&
     (!filterCategory || t.category_id === filterCategory) &&
@@ -243,10 +253,12 @@ export function Kanban({
     (!filterOverdue || (!!t.due_date && isOpenTask(t.status) && t.due_date < today));
   const visibleOrder: Order = useMemo(() => {
     const o: Order = { todo: [], doing: [], done: [], cancelled: [] };
-    for (const c of COLUMNS) o[c] = columnOrder(base.filter((t) => t.status === c && matches(t)), c);
+    // Com filtro, a mãe aparece se ela ou alguma subtarefa dela casar.
+    const shows = (t: Task) => matches(t) || (kids.get(t.id) ?? []).some(matches);
+    for (const c of COLUMNS) o[c] = columnOrder(base.filter((t) => t.status === c && isRoot(t, ids) && shows(t)), c);
     return o;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base, filterAssignee, filterCategory, filterMine, filterOverdue, myId, today]);
+  }, [base, ids, kids, filterAssignee, filterCategory, filterMine, filterOverdue, myId, today]);
   const shown = order ?? visibleOrder;
   const visibleCount = COLUMNS.reduce((n, c) => n + visibleOrder[c].length, 0);
   const noResults = filtering && visibleCount === 0;
@@ -401,7 +413,7 @@ export function Kanban({
   }
 
   const activeTask = activeId ? byId.get(activeId) : undefined;
-  const card = { category, nameOf, photoOf, today };
+  const card = { category, nameOf, photoOf, today, kids };
   const targetColumn = activeId ? COLUMNS.find((c) => shown[c].includes(activeId)) : undefined;
 
   return (
@@ -442,7 +454,7 @@ export function Kanban({
           </Button>
         )}
         <p aria-live="polite" className="num ml-auto text-sm text-muted-foreground">
-          {visibleCount} de {base.length} tarefas
+          {visibleCount} de {rootCount} tarefas
         </p>
       </div>
       {error && <p role="alert" className={MSG_ERROR}>{error}</p>}
@@ -584,7 +596,7 @@ function ColumnAdd({ status, onAdd }: { status: TaskStatus; onAdd: (status: Task
   );
 }
 
-type CardContext = { category: Map<string, Category>; nameOf: Map<string, string>; photoOf: Map<string, string>; today: string };
+type CardContext = { category: Map<string, Category>; nameOf: Map<string, string>; photoOf: Map<string, string>; today: string; kids: Map<string, Task[]> };
 
 function SortableTask({
   task,
@@ -638,7 +650,11 @@ function TaskCard({
   nameOf,
   photoOf,
   today,
+  kids,
 }: { task: Task; status: TaskStatus; onOpen?: (id: string) => void; handle?: ReactNode; overlay?: boolean } & CardContext) {
+  // Canceladas ficam fora do Quadro também como subtarefa (aparecem na Lista, pelo filtro "Canceladas").
+  const subs = (kids.get(t.id) ?? []).filter((s) => s.status !== "cancelled");
+  const progress = subtaskProgress(subs);
   const cat = t.category_id ? category.get(t.category_id) : undefined;
   const overdue = !!t.due_date && status !== "done" && t.due_date < today;
   const assignee = t.assignee_id ? nameOf.get(t.assignee_id) : undefined;
@@ -654,6 +670,8 @@ function TaskCard({
         <span className="num mr-1.5 text-[0.8125rem] font-normal text-muted-foreground">{taskCode(t.code)}</span>
         {t.title}
       </span>
+      {/* Descrição (P59): texto puro, até 3 linhas; os links ficam no painel (não dá para aninhar link no botão). */}
+      {t.description?.trim() && <CardDescription text={t.description} />}
       <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-muted-foreground">
         {assignee ? (
           <UserAvatar name={assignee} url={photoOf.get(t.assignee_id!)} />
@@ -688,12 +706,79 @@ function TaskCard({
         handle
       )}
       {overlay ? (
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5 py-4 pr-4 pl-1">{body}</div>
-      ) : (
-        <button type="button" onClick={() => onOpen?.(t.id)} className="flex min-w-0 flex-1 flex-col gap-2.5 rounded-r-lg py-4 pr-4 pl-1 text-left outline-offset-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5 py-4 pr-4 pl-1">
           {body}
-        </button>
+          {subs.length > 0 && <SubtaskSummary done={progress.done} total={progress.total} />}
+        </div>
+      ) : (
+        <div className="flex min-w-0 flex-1 flex-col">
+          <button
+            type="button"
+            onClick={() => onOpen?.(t.id)}
+            className={cn("flex min-w-0 flex-col gap-2.5 py-4 pr-4 pl-1 text-left outline-offset-2", subs.length ? "rounded-tr-lg pb-3" : "flex-1 rounded-r-lg")}
+          >
+            {body}
+          </button>
+          {/* Subtarefas (P62): irmãs do botão do card, nunca aninhadas; cada uma abre o próprio painel. */}
+          {subs.length > 0 && (
+            <div className="space-y-1 border-t border-border pt-2 pr-2 pb-2.5">
+              <SubtaskSummary done={progress.done} total={progress.total} />
+              <ul className="space-y-0.5">
+                {subs.map((s) => (
+                  <li key={s.id}>
+                    <SubtaskItem task={s} onOpen={onOpen} nameOf={nameOf} photoOf={photoOf} today={today} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
     </div>
+  );
+}
+
+function SubtaskSummary({ done, total }: { done: number; total: number }) {
+  return (
+    <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+      <ListTree className="size-3.5" strokeWidth={1.75} aria-hidden />
+      Subtarefas
+      <span className="num">
+        {done}/{total}
+      </span>
+      <span className="sr-only">feitas</span>
+    </p>
+  );
+}
+
+// Linha da subtarefa dentro do card da mãe: status, código, título, responsável e prazo.
+function SubtaskItem({
+  task: s,
+  onOpen,
+  nameOf,
+  photoOf,
+  today,
+}: { task: Task; onOpen?: (id: string) => void } & Pick<CardContext, "nameOf" | "photoOf" | "today">) {
+  const done = s.status === "done";
+  const overdue = !!s.due_date && isOpenTask(s.status) && s.due_date < today;
+  const assignee = s.assignee_id ? nameOf.get(s.assignee_id) : undefined;
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen?.(s.id)}
+      className="flex min-h-11 w-full items-center gap-2 rounded-md px-1.5 text-left text-[0.8125rem] outline-offset-2 hover:bg-muted md:min-h-9"
+    >
+      <span className={cn("size-2 shrink-0 rounded-full", TASK_STATUS_DOT[s.status])} aria-hidden />
+      <span className="sr-only">{TASK_STATUS_LABEL[s.status]}:</span>
+      <span className="num shrink-0 text-xs text-muted-foreground">{taskCode(s.code)}</span>
+      <span className={cn("min-w-0 flex-1 truncate", done && "text-muted-foreground line-through")}>{s.title}</span>
+      {assignee && <UserAvatar name={assignee} url={photoOf.get(s.assignee_id!)} size="xs" />}
+      {s.due_date &&
+        (overdue ? (
+          <span className={cn("num shrink-0 rounded-md px-1.5 py-0.5 text-xs whitespace-nowrap", OVERDUE_BADGE)}>vencida {shortDate(s.due_date)}</span>
+        ) : (
+          <span className="num shrink-0 text-xs whitespace-nowrap text-muted-foreground">{shortDate(s.due_date)}</span>
+        ))}
+    </button>
   );
 }
