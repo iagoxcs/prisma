@@ -56,7 +56,7 @@ Desde 05/10/2026 os JWT são assinados em ES256. A chave HS256 anterior fica man
 
 | Credencial | Uso | Restrição |
 |---|---|---|
-| `ROUTINE_SECRET` (rotina diária) | Chamar o `ai-gateway` sem sessão de usuário | Só lista canais e grava contexto |
+| `ROUTINE_SECRET` (rotina diária) | Chamar o `ai-gateway` sem sessão de usuário | Só as ferramentas `routine_*`: canais e contexto, uso da IA, semana, movimento e melhorias do bot (P41b) |
 
 ### Login com Discord (vinculação A + B)
 
@@ -98,6 +98,9 @@ Edge Function `supabase/functions/ai-gateway`, chamada só pelo plugin do Hermes
 ### Registro das melhorias do bot (P41, 17/12/2026)
 - `ai_improvements` guarda cada melhoria proposta pelo bot de melhorias (P20, rotina `--job melhorias`): código `M-AAAAMMDD-n` (dia das conversas analisadas e posição na DM), título, categoria, proposta, evidência, ocorrências, última vez vista, status, item do roadmap, nota, data da aprovação e a mensagem da DM. Status: `proposta` (aguarda o ✅ de Iago) → `aprovada` → `no_roadmap` (com `roadmap_item`, ex.: P63) → `concluida`, ou `descartada`.
 - Escrita da rotina só pelo `service_role` (ai-gateway): grava as propostas, sincroniza o ✅ de Iago (só `proposta` ↔ `aprovada`) e soma as repetições. Leitura e andamento com `audit.view`, pelo assistente na DM com prévia e ✅; o usuário só muda `status`, `roadmap_item` e `status_note` (grant por coluna) e não volta uma melhoria para `proposta` (trigger). Sem exclusão.
+- No ai-gateway (P41b, lógica pura em `supabase/functions/ai-gateway/improvements.ts`, testes em `improvements.test.ts`):
+  - Rotina (`x-routine-secret`): `routine_improvements_open` devolve as registradas (aprovadas, no roadmap e descartadas de qualquer dia; propostas dos últimos 30 dias), para o LLM não repetir e para a sincronização do ✅. `routine_save_improvements` grava as melhorias de um dia com o código pela posição; dia já registrado volta `day_exists` (409), e a rotina não manda a DM de novo. `routine_sync_improvements` grava os IDs das mensagens (uma vez), o ✅ de Iago e as repetições (soma ocorrências e avança `last_seen_on`). A retirada do ✅ só desfaz a aprovação feita pela sincronização (`updated_by` nulo); a aprovação feita por uma pessoa pelo assistente fica. O log guarda só contagens.
+  - Assistente (sessão da pessoa): `list_improvements` (filtros `status`, `since`, `code`; até 100, com o link da mensagem na DM e sem os IDs) e a ação `update_improvements` (até 30 melhorias por prévia: status `aprovada`, `no_roadmap`, `concluida` ou `descartada`, item do roadmap e nota). Sem `audit.view`, a recusa é `forbidden` com mensagem clara. O lote não é atômico: se uma melhoria falhar, a mensagem diz quais já foram gravadas.
 
 ### Arquivos no assistente (13/11/2026)
 - Leitura (`prisma_ler_arquivo`): só arquivos dentro do cache de documentos do Hermes (`/opt/data/cache/documents`, onde o adaptador do Discord grava os anexos da DM). Caminho fora dele ou link simbólico é recusado. TXT (UTF-8, UTF-16 ou Windows-1252), MD, CSV, JSON, VTT/SRT, PDF (pypdf), DOCX (python-docx), XLSX (openpyxl), PPTX (python-pptx), ODT/ODS/ODP e RTF (lxml e leitor próprio), EML (biblioteca padrão, com anexos), HTML (lxml, sem scripts), BPMN (lxml sem entidades externas) e .zip (lido em memória, nunca extraído em disco; até 300 arquivos, 100 MB descompactados, taxa de compressão até 200:1 e 3 níveis de aninhamento). O texto volta marcado como dado, não instrução.
