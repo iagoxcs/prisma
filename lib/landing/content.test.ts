@@ -88,6 +88,20 @@ describe("navegação", () => {
   });
 });
 
+describe("títulos na identidade do site da Ambiente", () => {
+  it("o destaque de cada seção aparece uma única vez no título (o componente divide o título nele)", () => {
+    for (const [key, head] of Object.entries(sections)) {
+      expect(head.emphasis.text.trim(), key).not.toBe("");
+      expect(head.title.split(head.emphasis.text).length, key).toBe(2);
+    }
+  });
+
+  it("o título da abertura, lido em sequência, mantém a frase do protótipo validado", () => {
+    const { light, strong, accent } = content.hero.title;
+    expect(`${light} ${strong} ${accent}`).toBe("Projetos, prazos e conhecimento da consultoria em um só lugar.");
+  });
+});
+
 describe("conteúdo", () => {
   const text = collectStrings(content).join("\n").toLowerCase();
 

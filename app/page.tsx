@@ -1,3 +1,4 @@
+import { instrumentSerif, outfit } from "@/components/landing/fonts";
 import { LandingHeader } from "@/components/landing/landing-header";
 import { LandingHero } from "@/components/landing/landing-hero";
 import {
@@ -9,27 +10,26 @@ import {
   PrismaVideosSection,
   SupportSection,
 } from "@/components/landing/landing-sections";
-import { FIELD } from "@/components/landing/styles";
+import { PAGE } from "@/components/landing/styles";
+import { cn } from "@/lib/utils";
 
-// Página inicial pública (I7, docs/specs/pagina-inicial.md), direção "Vidro sobre branco".
-// Não redireciona quem tem sessão (P1): o botão principal muda para "Ir para o Meu painel".
-// Só o topo tem blur; as lâminas da página são brancas e sem blur, sobre um campo quase branco.
+// Página inicial pública (I7, docs/specs/pagina-inicial.md), na identidade do site da Ambiente
+// (docs/IDENTIDADE-VISUAL.md §10.1). Não redireciona quem tem sessão (P1): o botão principal muda
+// para "Ir para o Meu painel". Faixas de largura total; o topo fica por cima da abertura azul.
 export default function HomePage() {
   return (
-    <div className={FIELD}>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 p-3 min-[940px]:gap-5 md:p-5">
-        <LandingHeader />
-        <main className="space-y-20 px-1 pb-6 min-[600px]:px-4 min-[940px]:space-y-28 min-[940px]:px-6">
-          <LandingHero />
-          <MethodSection />
-          <FeaturesSection />
-          <PrismaVideosSection />
-          <DiscordSection />
-          <PracticesSection />
-          <SupportSection />
-          <LandingFooter />
-        </main>
-      </div>
+    <div className={cn(outfit.variable, instrumentSerif.variable, PAGE, "relative")}>
+      <LandingHeader />
+      <main>
+        <LandingHero />
+        <MethodSection />
+        <FeaturesSection />
+        <PrismaVideosSection />
+        <DiscordSection />
+        <PracticesSection />
+        <SupportSection />
+      </main>
+      <LandingFooter />
     </div>
   );
 }
