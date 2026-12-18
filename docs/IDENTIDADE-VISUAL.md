@@ -197,13 +197,15 @@ Regras:
 
 ## 10.1 Página inicial pública (`/`)
 
-A página inicial tem direção própria, "Vidro sobre branco" (decisão de 01/12/2026), para não repetir o app. Mesmos tokens, marca e regras de contraste; muda só a composição:
+Desde 18/12/2026 (pedido de Iago), a página inicial segue a **identidade do site da Ambiente** (protótipo "Ambiente - Protótipo Site completo"), no lugar da direção "Vidro sobre branco" de 01/12/2026. O app continua em Estratos; só `/` muda. É uma exceção consciente às regras das seções 2 a 4, válida apenas para `components/landing/`:
 
-- Campo quase branco: um `bg-popover/85` cobre o fundo de estratos (no escuro, navy).
-- Lâminas e cards brancos (`surface-card`) com borda `border-brand-mist/35`, sem blur. Profundidade por uma lâmina deslocada atrás (`bg-brand-shallow`), não por sombra extra.
-- Só o topo tem blur (`glass-painel` quase opaco, porque fica fixo sobre o conteúdo).
-- Seções numeradas (`01` a `06`, em `num`) e título da abertura em 44px no desktop.
-- Classes da direção em `components/landing/styles.ts`. Sem animação ao rolar.
+- **Paleta própria, fixa nos dois temas:** tokens `amb-*` em `app/globals.css` (azul-marinho `amb-navy`, degradê `amb-deep` → `amb-royal` → `amb-sky`, bege `amb-sand`, cinza `amb-mist`, rótulos `amb-teal` e destaques `amb-aqua` sobre escuro). Continua proibido hex em componentes. O seletor de tema não aparece na página.
+- **Tipografia:** Outfit (texto e títulos, peso 300 no corpo dos títulos) e Instrument Serif itálica só nos destaques (fim de título, números 01, 02… e as letras P, R, I, S, M, A). Fontes carregadas só nesta página (`components/landing/fonts.ts`).
+- **Permitido aqui:** degradê na abertura, nos cards de funcionalidade e na pílula de ação sobre claro; caixa-alta no título da abertura, nos rótulos espaçados e nos títulos dos cards de funcionalidade; trecho do título em negrito ou serifa itálica (`emphasis` em `lib/landing/content.ts`).
+- **Composição:** faixas de largura total que alternam degradê azul (abertura), cinza (atalho da primeira pílula), branco, azul-marinho (vídeos do Prisma), bege (Discord e suporte) e rodapé azul-noite com chamada final. Botões em pílula. Flor de lótus em traço fino (`LotusLines`) como grafismo decorativo.
+- **Topo:** fixo a partir de 940 px, transparente sobre a abertura e azul-marinho com desfoque depois de rolar (única superfície com blur). Marca em versão Noturno via `.marca-noturna`.
+- **Mantido:** marca do Prisma, contraste mínimo de 4,5:1 (pares conferidos no comentário dos tokens), área de toque de 44 px, ícones lucide 1,75, `motion-reduce`, sem animação ao rolar.
+- Classes da direção em `components/landing/styles.ts`.
 
 ## 11. Fora do escopo desta versão
 

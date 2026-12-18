@@ -27,7 +27,8 @@ Criar uma página inicial pública em `https://prisma.ambienteconsulta.com.br/` 
 | D7 | Hospedagem dos vídeos | Arquivos comprimidos em `public/onboarding/videos/` (41 MB, 16 arquivos), servidos pela KingHost. Sem migração e sem Edge Function. |
 | D8 | Assistente no canal | Textos da página seguem a DP6 do roadmap (24/11/2026): o @prisma responde no canal com os mesmos dados da DM. A página recomenda a DM para dados sensíveis (regra 1 do Discord, Boas práticas e dúvida frequente, seção 8). |
 | D9 | Seções retiradas (01/12/2026) | Sem "Ferramentas e links úteis" e sem "Fluxo de trabalho". O conteúdo saiu de `lib/landing/content.ts`; as seções 7 e 8 abaixo ficam como registro da versão anterior. |
-| D10 | Identidade da página (01/12/2026) | Direção "Vidro sobre branco": campo quase branco, lâminas brancas sem blur com borda azul-névoa, seções numeradas (01 a 06), título da abertura maior no desktop. Só o topo tem blur. Sem animação ao rolar. |
+| D10 | Identidade da página (01/12/2026) | Direção "Vidro sobre branco": campo quase branco, lâminas brancas sem blur com borda azul-névoa, seções numeradas (01 a 06), título da abertura maior no desktop. Só o topo tem blur. Sem animação ao rolar. Substituída pela D11. |
+| D11 | Identidade do site da Ambiente (18/12/2026) | A página passa a seguir o protótipo do site da Ambiente: faixas de largura total (degradê azul, branco, bege, azul-marinho), Outfit com destaques em Instrument Serif itálica, botões em pílula, flor de lótus em traço fino e rodapé com chamada final. Paleta fixa nos dois temas, sem o seletor de tema na página. Mesmo conteúdo e mesmas âncoras; topo fixo a partir de 940 px. Regras em `docs/IDENTIDADE-VISUAL.md` §10.1. |
 
 ### Comportamento assumido (confirmar se discordar)
 

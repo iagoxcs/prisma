@@ -76,6 +76,24 @@
   --color-surface-card: var(--surface-card);
   --color-glass-edge: var(--glass-edge);
 
+  /* Página inicial pública (/): identidade do site da Ambiente (docs/IDENTIDADE-VISUAL.md §10.1).
+     Paleta fixa, igual nos dois temas. Só components/landing/ usa estes tokens. */
+  --font-amb: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  --font-amb-serif: var(--font-instrument-serif), ui-serif, Georgia, serif;
+  --color-amb-ink: var(--amb-ink);
+  --color-amb-text: var(--amb-text);
+  --color-amb-night: var(--amb-night);
+  --color-amb-navy: var(--amb-navy);
+  --color-amb-deep: var(--amb-deep);
+  --color-amb-royal: var(--amb-royal);
+  --color-amb-sky: var(--amb-sky);
+  --color-amb-teal: var(--amb-teal);
+  --color-amb-aqua: var(--amb-aqua);
+  --color-amb-sand: var(--amb-sand);
+  --color-amb-mist: var(--amb-mist);
+  --color-amb-line: var(--amb-line);
+  --color-amb-paper: var(--amb-paper);
+
   /* Raios: base 16px → sm≈10 · md≈13 · lg=16 (card) · xl≈22 (coluna) · 2xl≈28 (lâmina/painel) */
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -174,6 +192,26 @@
   --checkbox-dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E");
 }
 
+/* ---------- Página inicial · identidade do site da Ambiente ----------
+   Fora de .dark de propósito: a página inicial mantém a mesma paleta nos dois temas.
+   Contraste conferido: amb-text sobre branco 6,2:1 e sobre amb-sand 5,4:1; amb-teal sobre
+   amb-sand 4,9:1; amb-aqua sobre amb-navy 10:1 e sobre amb-royal 4,7:1. */
+:root {
+  --amb-ink: #0b2545;     /* títulos sobre claro */
+  --amb-text: #51627a;    /* texto corrido sobre claro */
+  --amb-night: #08162c;   /* rodapé */
+  --amb-navy: #0b1d3a;    /* seções escuras */
+  --amb-deep: #0f2856;    /* início do degradê */
+  --amb-royal: #1c4fa3;   /* meio do degradê */
+  --amb-sky: #2f8cba;     /* fim do degradê (sem texto branco por cima) */
+  --amb-teal: #1a7280;    /* rótulos e números sobre claro */
+  --amb-aqua: #93d3dc;    /* destaques sobre escuro */
+  --amb-sand: #f4f0e9;    /* seções bege */
+  --amb-mist: #e8ecf1;    /* faixa cinza e hover sobre claro */
+  --amb-line: #dde3ea;    /* divisórias sobre claro */
+  --amb-paper: #ffffff;
+}
+
 /* ---------- Tema escuro · Noturno ---------- */
 .dark {
   --brand-ink: #e6f0f8;
@@ -231,19 +269,6 @@
   --strata-4: #15406b;
   --strata-opacity: 0.9;
 
-  --mark-prism-from: #ffffff;
-  --mark-prism-to: #d3e4f3;
-  --mark-beam-1-from: #3a80c2;
-  --mark-beam-1-to: #5a9ddb;
-  --mark-beam-2-from: #86bbeb;
-  --mark-beam-2-to: #aad2f5;
-  --mark-beam-3-from: #d9e8f5;
-  --mark-beam-3-to: #ffffff;
-  --mark-word-from: #f4f9fd;
-  --mark-word-to: #d9e8f5;
-  --mark-accent-from: #a8cff3;
-  --mark-accent-to: #8ec0ee;
-
   --sidebar: var(--glass-painel);
   --sidebar-foreground: #e6f0f8;
   --sidebar-primary: #cfe3f5;
@@ -256,6 +281,30 @@
   --checkbox-border: rgb(255 255 255 / 0.42);
   --checkbox-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23081a2e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5'/%3E%3C/svg%3E");
   --checkbox-dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23081a2e' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E");
+}
+
+/* Marca na versão Noturno: no tema escuro e em áreas escuras fixas (.marca-noturna, ex.: o topo azul
+   da página inicial, que é escuro nos dois temas). */
+.dark,
+.marca-noturna {
+  --mark-prism-from: #ffffff;
+  --mark-prism-to: #d3e4f3;
+  --mark-beam-1-from: #3a80c2;
+  --mark-beam-1-to: #5a9ddb;
+  --mark-beam-2-from: #86bbeb;
+  --mark-beam-2-to: #aad2f5;
+  --mark-beam-3-from: #d9e8f5;
+  --mark-beam-3-to: #ffffff;
+  --mark-word-from: #f4f9fd;
+  --mark-word-to: #d9e8f5;
+  --mark-accent-from: #a8cff3;
+  --mark-accent-to: #8ec0ee;
+}
+
+/* Página inicial: Outfit em toda a página (inclusive h1 a h3, que usam --font-heading). */
+@utility pagina-ambiente {
+  --font-heading: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
 }
 
 /* ---------- Camadas de vidro ----------

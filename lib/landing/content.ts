@@ -49,6 +49,11 @@ export type SectionHead = {
   readonly anchor: string | null;
   readonly label: string;
   readonly title: string;
+  /**
+   * Trecho do título em destaque, como no site da Ambiente: "bold" (negrito) ou "serif" (serifa itálica).
+   * Precisa aparecer no título exatamente como escrito (teste em content.test.ts).
+   */
+  readonly emphasis: { readonly text: string; readonly style: "bold" | "serif" };
   readonly lead: string | null;
 };
 
@@ -68,6 +73,12 @@ export const navItems: readonly NavItem[] = [
   { href: "#suporte", label: "Suporte" },
 ];
 
+/** Linha fina acima do topo (some ao rolar e em telas estreitas). O aviso à direita é o footer.notice. */
+export const topBar = {
+  company: "Ambiente Consultoria Empresarial",
+  city: "Goiânia-GO",
+} as const;
+
 /** Rótulos do botão principal (P1): sem sessão ou carregando, "Entrar"; com sessão, "Ir para o Meu painel". */
 export const primaryAction = {
   signedOut: "Entrar",
@@ -77,7 +88,12 @@ export const primaryAction = {
 export const hero = {
   anchor: "inicio",
   label: "Gestão de projetos da Ambiente",
-  title: "Projetos, prazos e conhecimento da consultoria em um só lugar.",
+  /** O título lido em sequência é "Projetos, prazos e conhecimento da consultoria em um só lugar." */
+  title: {
+    light: "Projetos, prazos e",
+    strong: "conhecimento da consultoria",
+    accent: "em um só lugar.",
+  },
   text: "O Prisma reúne tarefas, indicadores, relatórios de status e o contexto de cada cliente. Esta página concentra o que a equipe precisa antes de entrar: o que a ferramenta faz e como usar.",
   secondaryAction: { href: "#videos", label: "Ver vídeos de uso" },
 } as const;
@@ -90,6 +106,13 @@ export const accessCard = {
   note: "Acesso restrito à equipe da Ambiente e a convidados autorizados pelo administrador.",
 } as const;
 
+/** Faixa clara logo abaixo da abertura, com o atalho para a primeira pílula. */
+export const firstAccessBand = {
+  text: "Primeira vez por aqui? Dê o primeiro passo:",
+  strong: "assista à pílula de acesso e navegação.",
+  href: "#v-prisma-1",
+} as const;
+
 // ---------- Cabeçalhos das seções (protótipo validado) ----------
 
 export const sections = {
@@ -97,36 +120,42 @@ export const sections = {
     anchor: null,
     label: "Metodologia",
     title: "O que o nome PRISMA significa",
+    emphasis: { text: "PRISMA significa", style: "bold" },
     lead: null,
   },
   features: {
     anchor: "funcionalidades",
     label: "Funcionalidades",
     title: "O que você encontra depois do login",
+    emphasis: { text: "depois do login", style: "serif" },
     lead: "Cada bloco leva ao vídeo que mostra a funcionalidade em uso.",
   },
   prismaVideos: {
     anchor: "videos",
     label: "Vídeos de uso do Prisma",
     title: "Passo a passo em oito pílulas de cerca de um minuto",
+    emphasis: { text: "oito pílulas", style: "bold" },
     lead: "Assista na ordem no primeiro acesso ou vá direto à rotina que precisa. A série completa soma 8 minutos.",
   },
   discord: {
     anchor: "discord",
     label: "Vídeos de uso do Discord",
     title: "Use o assistente do Prisma sem sair da conversa",
+    emphasis: { text: "sem sair da conversa", style: "serif" },
     lead: "O Discord é o canal de conversa da equipe e a porta de entrada do assistente de IA. Comece pelo guia rápido ou vá direto à pílula do assunto.",
   },
   practices: {
     anchor: null,
     label: "Boas práticas",
     title: "Combinados de uso das ferramentas",
+    emphasis: { text: "uso das ferramentas", style: "bold" },
     lead: null,
   },
   support: {
     anchor: "suporte",
     label: "Suporte",
     title: "Primeiros passos e dúvidas frequentes",
+    emphasis: { text: "dúvidas frequentes", style: "serif" },
     lead: null,
   },
 } as const satisfies Record<string, SectionHead>;
@@ -414,4 +443,9 @@ export const contact = {
 export const footer = {
   identification: "Prisma · Ambiente Consultoria Empresarial · Goiânia",
   notice: "Uso interno da equipe da Ambiente.",
+  /** Chamada final, acima das colunas do rodapé. */
+  cta: { title: "Todo projeto bem conduzido começa com", emphasis: "o primeiro acesso." },
+  about: "A ferramenta de gestão de projetos da Ambiente Consultoria: tarefas, prazos, indicadores e o contexto de cada cliente em um só lugar.",
+  linksTitle: "Nesta página",
+  contactTitle: "Suporte",
 } as const;
